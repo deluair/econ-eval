@@ -15,7 +15,7 @@ import httpx
 import pytest
 import yaml
 
-from econ_eval import runner, stats
+from econ_eval import primary_atlas, runner, stats
 from econ_eval.__main__ import _parse_shard
 from econ_eval.__main__ import main as cli_main
 from econ_eval.adapters.agy import AgyAdapter
@@ -711,3 +711,142 @@ def test_cli_runner_speed_validation_and_readme_matches_export_hf(tmp_path):
                 rf"{row['score']:.3f}\s*\|\s*\[{row['ci_low']:.3f}, {row['ci_high']:.3f}\]"
             )
             assert pat.search(sec), f"README mismatch for {row['model']}: {row}"
+
+
+# ----------------------- Wave 19-FINAL-INST20 atlas & solver invariants
+
+def test_paired_diff_ci_zero_variance_same_diff_bracketing_and_strict_types():
+    """Regression: paired_diff_ci violated lo <= point <= hi on within-task constant
+    series with equal per-task differences across distinct levels."""
+    for pa, pb, expected in (
+        ([[0.7] * 7, [0.9] * 7], [[0.6] * 7, [0.8] * 7], 0.1),
+        ([[0.6] * 7, [0.8] * 7], [[0.7] * 7, [0.9] * 7], -0.1),
+    ):
+        pt, lo, hi = stats.paired_diff_ci(pa, pb, iters=500, seed=0)
+        assert lo <= pt <= hi
+        assert lo == pt == hi
+        assert pt == pytest.approx(expected, abs=1e-12)
+
+    with pytest.raises(ValueError, match="iters"):
+        stats.bootstrap_ci([[0.5]], iters=10.5)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="iters"):
+        stats.paired_diff_ci([[0.5]], [[0.5]], iters=10.5)  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        stats.holm_bonferroni([True, 0.5])  # type: ignore[list-item]
+    with pytest.raises(ValueError):
+        stats.benjamini_hochberg([False, 0.5])  # type: ignore[list-item]
+    with pytest.raises(TypeError):
+        stats.latency_summary([True, 1.0])  # type: ignore[list-item]
+    with pytest.raises(ValueError):
+        Grade(score=True, passed=True)  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        numeric.grade(_mk({"type": "numeric", "reference": True}), "ANSWER: 1")
+    with pytest.raises(ValueError):
+        code_exec.grade(_mk({"type": "code_exec", "assertions": "pass", "timeout_s": True}, track="coding"), "pass")
+
+
+def test_numeric_global_iso_currencies_and_report_null_tokens(tmp_path):
+    """Global CB ISO currencies keep sign; SQL NULL token counts never crash reports."""
+    assert numeric.extract_number("ANSWER: -JPY 70.23") == pytest.approx(-70.23)
+    assert numeric.extract_number("ANSWER: -INR 700.869") == pytest.approx(-700.869)
+    assert numeric.extract_number("ANSWER: -CNY 3.50") == pytest.approx(-3.50)
+    assert numeric.extract_number("ANSWER: -CHF 1.25") == pytest.approx(-1.25)
+    assert numeric.extract_number("ANSWER: -EUR 15.13") == pytest.approx(-15.13)
+
+    db = tmp_path / "null_tokens.sqlite"
+    con = sqlite3.connect(db)
+    con.executescript(SCHEMA)
+    con.execute(
+        "INSERT INTO scores VALUES ('t1','quantitative','glm-5.2',0,1.0,1,NULL,NULL,1.0,'ok')"
+    )
+    con.commit()
+    con.close()
+    md, png = tmp_path / "r.md", tmp_path / "p.png"
+    build_report(db, md, png)
+    assert "glm-5.2" in md.read_text(encoding="utf-8")
+    assert png.exists() and png.stat().st_size > 0
+
+
+def test_primary_atlas_parts_11_15_schema_provenance_and_no_unconfirmed():
+    """Every Part 11-15 atlas entry is VERIFIED with HTTPS primary provenance and zero unconfirmed leaks."""
+    atlas = primary_atlas.PRIMARY_ATLAS_PARTS_11_15
+    assert primary_atlas.ATLAS_COMMIT == "deluair/bd-open-data@115a61c"
+    assert primary_atlas.ATLAS_CHECKED_DATE == "2026-12-25"
+    parts_present = {b.part for b in atlas.values()}
+    assert parts_present == {11, 12, 13, 14, 15}
+    for sid, b in atlas.items():
+        assert sid == b.series_id
+        assert b.status == "VERIFIED"
+        assert b.primary_url.startswith("https://")
+        assert sid not in primary_atlas.UNCONFIRMED_EXCLUDED_SERIES
+    # Guard against registering unconfirmed or non-HTTPS records
+    with pytest.raises(ValueError, match="COULD_NOT_CONFIRM"):
+        primary_atlas.PrimaryBenchmark(
+            "bb_bgd_ext_debt_stock_jun2026", 13, "BB", "test", 1.0, "USD bn", "2026-06", "2026-12-25", "https://example.com"
+        )
+    with pytest.raises(ValueError, match="VERIFIED"):
+        primary_atlas.PrimaryBenchmark(
+            "x", 11, "Inst", "ind", 1.0, "%", "2026-12", "2026-12-25", "https://example.com", status="COULD_NOT_CONFIRM"
+        )
+    with pytest.raises(ValueError, match="finite"):
+        primary_atlas.PrimaryBenchmark(
+            "x", 11, "Inst", "ind", float("nan"), "%", "2026-12", "2026-12-25", "https://example.com"
+        )
+
+
+def test_primary_atlas_parts_11_14_macro_rates_and_ldc_identities():
+    """Independently re-derive Parts 11-14 spreads, LDC deferral, and EU Art. 33 safeguard."""
+    a = primary_atlas.PRIMARY_ATLAS_PARTS_11_15
+    # Part 11 spreads
+    assert primary_atlas.policy_rate_spread_bps(
+        float(a["fed_fomc_target_rate_mid"].value), float(a["ecb_dfr"].value)
+    ) == pytest.approx(137.5)
+    assert primary_atlas.policy_rate_spread_bps(
+        float(a["rbi_repo_rate"].value), 9.00
+    ) == pytest.approx(-300.0)
+    assert primary_atlas.policy_rate_spread_bps(
+        float(a["boj_call_rate_target"].value), float(a["fed_fomc_target_rate_mid"].value)
+    ) == pytest.approx(-262.5)
+    assert primary_atlas.policy_rate_spread_bps(
+        float(a["pboc_lpr_5y"].value), float(a["pboc_lpr_1y"].value)
+    ) == pytest.approx(50.0)
+    # Part 12 Hormuz crisis & semiconductors
+    assert float(a["imf_portwatch_hormuz_dec_yoy"].value) == pytest.approx(-96.26)
+    assert float(a["wsts_2026_forecast"].value) == pytest.approx(1803.24)
+    # Part 13 US real wage spread (-0.70 pp) & Fed real policy rate vs Core PCE (+0.725 pp)
+    assert float(a["bls_us_ahe_yoy"].value) - float(a["bls_us_cpi_headline_yoy"].value) == pytest.approx(-0.70)
+    assert float(a["fed_fomc_target_rate_mid"].value) - float(a["bea_us_core_pce_yoy"].value) == pytest.approx(0.725)
+    # Part 14 breaking LDC graduation deferral (A/RES/81/8) & EU Reg. (EU) 2026/1395 Art. 33 safeguard
+    assert a["un_bgd_ldc_graduation_date"].value == "2029-11-24"
+    assert a["eu_eba_expiry_bgd"].value == "2032-11-24"
+    assert a["uk_dcts_roo_reform_date"].value == "2026-01-01"
+    assert int(a["japan_bd_epa_duty_free_lines"].value) == 7379
+    assert primary_atlas.eu_textile_safeguard_triggered(50.0, float(a["eu27_bgd_apparel_share_2026ytd"].value)) is True
+    assert primary_atlas.eu_textile_safeguard_triggered(37.0, 19.02) is False
+    assert primary_atlas.eu_textile_safeguard_triggered(50.0, 6.0) is False
+
+
+def test_primary_atlas_part_15_demography_climate_and_ai_identities():
+    """Independently re-derive Part 15 CFR, ND-GAIN, WRI, AI ratio, and domain-bound checks."""
+    a = primary_atlas.PRIMARY_ATLAS_PARTS_11_15
+    # DGHS Dec 23 Dengue CFR
+    cfr_pct = float(a["dghs_bd_dengue_2026_deaths"].value) / float(a["dghs_bd_dengue_2026_cases"].value) * 100.0
+    assert cfr_pct == pytest.approx(0.290062, abs=1e-5)
+    # ND-GAIN score identity: (0.284277 - 0.543534 + 1) * 50 = 37.03715 -> 37.0372
+    assert primary_atlas.ndgain_score(0.284277, 0.543534) == pytest.approx(
+        float(a["ndgain_2026_bd_score"].value), abs=1e-4
+    )
+    # WorldRiskIndex geometric mean identity: sqrt(15.91 * 41.51) = 25.6987 -> 25.70
+    assert primary_atlas.world_risk_index(15.91, 41.51) == pytest.approx(
+        float(a["wri_2026_bd_score"].value), abs=5e-3
+    )
+    # Stanford AI Index 2026 US/China private AI ratio & Fisher real-rate helper
+    assert 285.88 / 12.41 == pytest.approx(23.0363, abs=1e-3)
+    assert primary_atlas.fisher_real_rate_pct(7.71, 7.97) == pytest.approx(-0.2408, abs=1e-3)
+    # Edge-case domain guards
+    with pytest.raises(ValueError, match="-100%"):
+        primary_atlas.fisher_real_rate_pct(5.0, -100.0)
+    with pytest.raises(ValueError, match="non-negative"):
+        primary_atlas.world_risk_index(-1.0, 41.51)
+    with pytest.raises(ValueError, match="\\[0, 1\\]"):
+        primary_atlas.ndgain_score(1.5, 0.5)

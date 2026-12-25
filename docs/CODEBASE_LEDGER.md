@@ -170,6 +170,27 @@ any audit; write findings back here, dated.
      - Reconciled 3 Board A half-thousandth rounding rows (`0.993`/`0.935`/`0.900`) between
        `README.md` and `scripts/export_hf.py`, added verified `2026-12-25` primary-source
        baselines & BibTeX block to `README.md`, and expanded the suite from 128 to 136 tests.
+  7. **Complete 15-Part Dec 25 Primary Atlas & solver hardening (`2026-12-25`, Wave 19-FINAL-INST20)**:
+     - Fixed IEEE-754 paired zero-variance bracketing violation in `stats.paired_diff_ci`
+       where within-task constant series with equal per-task differences across different
+       levels (e.g. `[[0.7]*7, [0.9]*7]` vs `[[0.6]*7, [0.8]*7]`) broke `lo <= point <= hi`
+       via uncompensated `np.mean` drift; now short-circuits on the true paired zero-variance
+       condition (`max(task_diffs) - min(task_diffs) <= TIE_TOL` with within-task constancy).
+     - Enforced strict integer (`not bool`) validation for `iters` (`bootstrap_ci`,
+       `paired_diff_ci`), `n` (`runner.run`), `max_steps` (`agent_loop.run_agent`), and
+       `timeout_s` (`code_exec`, `artifact`), plus strict non-`bool` checks for `Grade.score`,
+       `holm_bonferroni`, `benjamini_hochberg`, `latency_summary`, and numeric references/tolerances.
+     - Fixed `TypeError` on SQL `NULL` `tokens_in`/`tokens_out` in `report._load` and
+       `scripts/export_hf._load_tasks`, and expanded `numeric._CURRENCY_PREFIX` to preserve
+       signs on global ISO currency prefixes (`JPY`, `INR`, `CNY`, `RMB`, `CHF`, `AUD`, `CAD`, `SGD`).
+     - Added `econ_eval/primary_atlas.py` sealing the verified Parts 11–15 Dec 25, 2026
+       Primary Atlas (`deluair/bd-open-data@115a61c`: Fed/ECB/BoE/BoJ/RBI/PBoC rates,
+       IMF/OECD/UNCTAD/WTO/BIS, PortWatch/Drewry/EIA/IEA/WSTS/Pink Sheet/Climate,
+       BLS/BEA/Sovereign Ratings/IDR 2026/GRFC/FAO, UNGA `A/RES/81/8` LDC graduation deferral
+       to `2029-11-24`, EU Reg. `(EU) 2026/1395` EBA `~2032-11-24` & Art. 33 `37%/6%` textile
+       safeguard, UK DCTS single-stage RoO, Japan–BD EPA, U.S. Sec. 301, Demography/Dengue/B-READY/
+       ND-GAIN/WRI/AI Index/Epoch/MLPerf) with `COULD_NOT_CONFIRM` series excluded by construction
+       and 5 new invariant tests (suite expanded to 141 tests).
 
 - 2026-10-15: Muse Wonder 1.0 added to Leaderboard B (run 2026-10-13, 2 samples
   per task, Astra judge, all 38 judge rows per model stamped `astra-judge`).

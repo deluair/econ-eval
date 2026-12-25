@@ -44,8 +44,8 @@ def _load(db_path: Path, tracks: list[str] | None = None, models: list[str] | No
     for task_id, track, model, score, passed, ti, to in rows:
         scores[model][track][task_id].append(score)
         p = PRICES.get(model, {"in": 0, "out": 0})
-        cost[model] += ti / 1e6 * p["in"] + to / 1e6 * p["out"]
-        correct[model] += int(passed)
+        cost[model] += (ti or 0) / 1e6 * p["in"] + (to or 0) / 1e6 * p["out"]
+        correct[model] += int(passed or 0)
     return scores, cost, correct
 
 

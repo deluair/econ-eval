@@ -167,8 +167,8 @@ def _load_tasks(models: list[str], task_ids: set[str]):
             continue
         scores[model][track][task_id].append(score)
         p = PRICES.get(model, {"in": 0, "out": 0})
-        cost[model] += ti / 1e6 * p["in"] + to / 1e6 * p["out"]
-        correct[model] += int(passed)
+        cost[model] += (ti or 0) / 1e6 * p["in"] + (to or 0) / 1e6 * p["out"]
+        correct[model] += int(passed or 0)
     return scores, cost, correct
 
 

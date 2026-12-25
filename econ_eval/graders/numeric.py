@@ -8,7 +8,9 @@ from econ_eval.models import Grade, Task
 
 _NUM = re.compile(r"[-+]?(?:\d+(?:,\d+)*(?:\.\d+)?|\.\d+)(?:[eE][-+]?\d+)?")
 _ANSWER_LABEL = re.compile(r"\banswer[*_`]*\s*[:=]\s*(.*)$", re.IGNORECASE)
-_CURRENCY_PREFIX = r"(?:[$€£¥৳₹]|(?:USD|BDT|EUR|GBP|Tk\.?)\s+)"
+_CURRENCY_PREFIX = (
+    r"(?:[$€£¥৳₹]|(?:USD|BDT|EUR|GBP|JPY|INR|CNY|RMB|CHF|AUD|CAD|SGD|Tk\.?)\s+)"
+)
 _SIGNED_CURRENCY = re.compile(rf"([+-])\s*{_CURRENCY_PREFIX}\s*(?=[\d.])", re.IGNORECASE)
 _UNICODE_MINUS = re.compile(rf"[\u2212\u2013\ufe63\uff0d]\s*(?=[\d.]|{_CURRENCY_PREFIX})", re.IGNORECASE)
 
@@ -65,12 +67,14 @@ def relative_error(got: float, ref: float) -> float:
 
 
 def grade(task: Task, text: str) -> Grade:
-    ref = float(task.grader["reference"])
-    if not math.isfinite(ref):
-        raise ValueError(f"reference must be finite, got {ref!r}")
-    tol_pct = float(task.grader.get("tolerance_pct", 0.5))
-    if tol_pct < 0 or not math.isfinite(tol_pct):
-        raise ValueError(f"tolerance_pct must be finite and non-negative, got {tol_pct!r}")
+    raw_ref = task.grader["reference"]
+    if isinstance(raw_ref, bool) or not math.isfinite(float(raw_ref)):
+        raise ValueError(f"reference must be finite numeric, got {raw_ref!r}")
+    ref = float(raw_ref)
+    raw_tol = task.grader.get("tolerance_pct", 0.5)
+    if isinstance(raw_tol, bool) or not math.isfinite(float(raw_tol)) or float(raw_tol) < 0:
+        raise ValueError(f"tolerance_pct must be finite and non-negative, got {raw_tol!r}")
+    tol_pct = float(raw_tol)
     tol = tol_pct / 100.0
     got = extract_number(text)
     if got is None:

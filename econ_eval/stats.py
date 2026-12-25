@@ -67,8 +67,8 @@ def bootstrap_ci(
     Resamples tasks with replacement; within each resampled task, resamples
     its samples with replacement. Preserves exact draw ordering for reproducibility.
     """
-    if isinstance(iters, bool) or iters < 1:
-        raise ValueError(f"iters must be >= 1, got {iters!r}")
+    if isinstance(iters, bool) or not isinstance(iters, int) or iters < 1:
+        raise ValueError(f"iters must be an int >= 1, got {iters!r}")
     if isinstance(alpha, bool) or not isfinite(alpha) or not (0.0 < alpha < 1.0):
         raise ValueError(f"alpha must lie in (0, 1), got {alpha!r}")
     per_task = _validate_tasks(scores_by_task)
@@ -105,8 +105,8 @@ def paired_diff_ci(
     Resamples paired tasks jointly with replacement, preserving cross-task
     difficulty covariance, then resamples each model's replicates within task.
     """
-    if isinstance(iters, bool) or iters < 1:
-        raise ValueError(f"iters must be >= 1, got {iters!r}")
+    if isinstance(iters, bool) or not isinstance(iters, int) or iters < 1:
+        raise ValueError(f"iters must be an int >= 1, got {iters!r}")
     if isinstance(alpha, bool) or not isfinite(alpha) or not (0.0 < alpha < 1.0):
         raise ValueError(f"alpha must lie in (0, 1), got {alpha!r}")
     if len(a_by_task) != len(b_by_task):
@@ -121,9 +121,14 @@ def paired_diff_ci(
         for ta, tb in zip(pa, pb)
     ]
     point = float(fsum(task_diffs) / n)
-    # Zero-variance degenerate case: all A samples constant and all B samples constant.
-    a0, b0 = float(pa[0][0]), float(pb[0][0])
-    if all(bool(np.all(t == a0)) for t in pa) and all(bool(np.all(t == b0)) for t in pb):
+    # Zero-variance degenerate case: each task is constant within both models
+    # and all per-task differences agree within TIE_TOL, preventing IEEE-754
+    # uncompensated-mean drift from violating lo <= point <= hi.
+    if (
+        all(bool(np.all(t == t[0])) for t in pa)
+        and all(bool(np.all(t == t[0])) for t in pb)
+        and (max(task_diffs) - min(task_diffs) <= TIE_TOL)
+    ):
         return point, point, point
     rng = np.random.default_rng(seed)
     # Pre-draw task indices and vectorized within-task bootstrap means when rectangular,
@@ -183,7 +188,12 @@ def paired_winrate(
 
 def latency_summary(xs: Sequence[float]) -> dict[str, float]:
     """n, mean, median, p95, min, max of per-sample latencies. Raises on empty, negative, or non-finite."""
-    a = np.asarray([float(x) for x in xs], dtype=float)
+    vals: list[float] = []
+    for x in xs:
+        if isinstance(x, bool):
+            raise TypeError(f"latencies must be real numbers, got {x!r}")
+        vals.append(float(x))
+    a = np.asarray(vals, dtype=float)
     if a.size == 0:
         raise ValueError("no latencies")
     if not np.all(np.isfinite(a)):
@@ -290,7 +300,7 @@ def holm_bonferroni(p_values: Sequence[float]) -> list[float]:
     if m == 0:
         return []
     for p in p_values:
-        if not isfinite(p) or p < 0.0 or p > 1.0:
+        if isinstance(p, bool) or not isfinite(p) or p < 0.0 or p > 1.0:
             raise ValueError(f"p-values must lie in [0, 1], got {p!r}")
     order = sorted(range(m), key=lambda i: p_values[i])
     adj = [0.0] * m
@@ -308,7 +318,7 @@ def benjamini_hochberg(p_values: Sequence[float]) -> list[float]:
     if m == 0:
         return []
     for p in p_values:
-        if not isfinite(p) or p < 0.0 or p > 1.0:
+        if isinstance(p, bool) or not isfinite(p) or p < 0.0 or p > 1.0:
             raise ValueError(f"p-values must lie in [0, 1], got {p!r}")
     order = sorted(range(m), key=lambda i: p_values[i])
     adj = [0.0] * m

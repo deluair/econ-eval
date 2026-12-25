@@ -50,9 +50,10 @@ def _extract_code(text: str) -> str:
 def grade(task: Task, text: str) -> Grade:
     code = _extract_code(text)
     assertions = task.grader.get("assertions", "")
-    timeout_s = int(task.grader.get("timeout_s", 20))
-    if timeout_s < 1:
-        raise ValueError(f"timeout_s must be >= 1, got {timeout_s!r}")
+    raw_timeout = task.grader.get("timeout_s", 20)
+    if isinstance(raw_timeout, bool) or not isinstance(raw_timeout, int) or raw_timeout < 1:
+        raise ValueError(f"timeout_s must be an int >= 1, got {raw_timeout!r}")
+    timeout_s = raw_timeout
     script = code + "\n\n# --- task assertions ---\n" + assertions + "\n"
     with tempfile.TemporaryDirectory() as d:
         p = Path(d) / "candidate.py"

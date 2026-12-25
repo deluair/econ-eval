@@ -68,8 +68,8 @@ def _cached(con, task_id, model, idx) -> bool:
 def run(tasks: list[Task], models: dict, judge, n: int,
         transcripts_path: Path, db_path: Path,
         dry_run: bool = False, only_task: str | None = None) -> int:
-    if isinstance(n, bool) or n < 1:
-        raise ValueError(f"n must be >= 1, got {n!r}")
+    if isinstance(n, bool) or not isinstance(n, int) or n < 1:
+        raise ValueError(f"n must be an int >= 1, got {n!r}")
     if only_task:
         tasks = [t for t in tasks if t.id == only_task]
         if not tasks:

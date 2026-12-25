@@ -29,7 +29,7 @@ class Grade:
     detail: str = ""
 
     def __post_init__(self) -> None:
-        if not math.isfinite(self.score) or not (0.0 <= self.score <= 1.0):
+        if isinstance(self.score, bool) or not math.isfinite(self.score) or not (0.0 <= self.score <= 1.0):
             raise ValueError(f"Grade.score must be finite and in [0, 1], got {self.score!r}")
 
 

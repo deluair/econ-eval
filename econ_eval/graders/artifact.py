@@ -42,12 +42,14 @@ def _grade_numeric(task: Task, workdir) -> Grade:
     rel = g.get("file")
     if not rel:
         return Grade(0.0, False, "artifact grader needs `file:`")
-    ref = float(g["reference"])
-    if not math.isfinite(ref):
-        raise ValueError(f"reference must be finite, got {ref!r}")
-    tol_pct = float(g.get("tolerance_pct", 0.5))
-    if tol_pct < 0 or not math.isfinite(tol_pct):
-        raise ValueError(f"tolerance_pct must be finite and non-negative, got {tol_pct!r}")
+    raw_ref = g["reference"]
+    if isinstance(raw_ref, bool) or not math.isfinite(float(raw_ref)):
+        raise ValueError(f"reference must be finite numeric, got {raw_ref!r}")
+    ref = float(raw_ref)
+    raw_tol = g.get("tolerance_pct", 0.5)
+    if isinstance(raw_tol, bool) or not math.isfinite(float(raw_tol)) or float(raw_tol) < 0:
+        raise ValueError(f"tolerance_pct must be finite and non-negative, got {raw_tol!r}")
+    tol_pct = float(raw_tol)
     tol = tol_pct / 100.0
     try:
         content = _resolve(workdir, rel).read_text(encoding="utf-8")
@@ -81,9 +83,10 @@ def _grade_assertions(task: Task, workdir) -> Grade:
         return Grade(0.0, False, "artifact grader needs `assertions:`")
     if workdir is None:
         return Grade(0.0, False, "artifact grader needs a workdir")
-    timeout_s = int(g.get("timeout_s", 20))
-    if timeout_s < 1:
-        raise ValueError(f"timeout_s must be >= 1, got {timeout_s!r}")
+    raw_timeout = g.get("timeout_s", 20)
+    if isinstance(raw_timeout, bool) or not isinstance(raw_timeout, int) or raw_timeout < 1:
+        raise ValueError(f"timeout_s must be an int >= 1, got {raw_timeout!r}")
+    timeout_s = raw_timeout
     with tempfile.NamedTemporaryFile(
         "w", suffix=".py", dir=workdir, delete=False, encoding="utf-8"
     ) as f:

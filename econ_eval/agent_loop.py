@@ -213,8 +213,8 @@ def _exec_tool(adapter, workdir: Path, name: str, args: dict) -> tuple[str, Comp
 
 def run_agent(adapter, prompt: str, workdir, max_steps: int = 12) -> Completion:
     """Run the tool loop and return a Completion with summed usage."""
-    if isinstance(max_steps, bool) or max_steps < 1:
-        raise ValueError(f"max_steps must be >= 1, got {max_steps!r}")
+    if isinstance(max_steps, bool) or not isinstance(max_steps, int) or max_steps < 1:
+        raise ValueError(f"max_steps must be an int >= 1, got {max_steps!r}")
     workdir = Path(workdir)
     workdir.mkdir(parents=True, exist_ok=True)
 
