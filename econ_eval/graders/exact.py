@@ -10,5 +10,7 @@ def _norm(s: str) -> str:
 
 def grade(task: Task, text: str) -> Grade:
     ref = _norm(str(task.grader["reference"]))
+    if not ref:
+        raise ValueError("exact grader requires a non-empty reference")
     passed = ref in _norm(text)
     return Grade(1.0 if passed else 0.0, passed, f"ref={ref!r}")

@@ -1,10 +1,12 @@
 import json
 from types import SimpleNamespace
-from unittest.mock import patch, MagicMock
+from unittest.mock import MagicMock, patch
 
-from econ_eval.adapters.opus import OpusAdapter
-from econ_eval.adapters.glm import GLMAdapter, DeepSeekAdapter, DeepSeekFlashAdapter
+import pytest
+
+from econ_eval.adapters.glm import DeepSeekAdapter, DeepSeekFlashAdapter, GLMAdapter
 from econ_eval.adapters.muse import MuseAdapter, _parse_stream
+from econ_eval.adapters.opus import OpusAdapter
 
 
 def test_opus_parses_cli_json():
@@ -21,10 +23,12 @@ def test_opus_parses_cli_json():
 
 def test_opus_raises_on_cli_error():
     fake = SimpleNamespace(returncode=1, stdout="", stderr="boom")
-    with patch("econ_eval.adapters.opus.subprocess.run", return_value=fake):
-        import pytest
-        with pytest.raises(RuntimeError):
-            OpusAdapter().run("x")
+    with (
+        patch("econ_eval.adapters.opus.subprocess.run", return_value=fake),
+        patch("econ_eval.adapters.opus.time.sleep"),
+        pytest.raises(RuntimeError),
+    ):
+        OpusAdapter().run("x")
 
 
 def test_glm_identity():

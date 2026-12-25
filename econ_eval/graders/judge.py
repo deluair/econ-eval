@@ -32,10 +32,48 @@ ANSWER B:
 {b}
 """
 
+_EXACT_VERDICT = re.compile(r"^[\s*_`'\"]*(A|B|TIE)[\s*_`'\".,!]*$", re.IGNORECASE)
+_ANSWER_VERDICT = re.compile(r"\b(?:answer\s+|verdict\s*[:=]\s*)(A|B|TIE)\b", re.IGNORECASE)
+_TIE_WORD = re.compile(r"\b(tie|tied|equal|draw|neither)\b", re.IGNORECASE)
 
-def _parse_json(text: str) -> dict:
-    m = re.search(r"\{.*\}", text, re.S)
-    return json.loads(m.group(0)) if m else {}
+
+def _parse_json(text: str) -> dict | None:
+    """Extract the last valid JSON object from judge output without greedy brace matching."""
+    decoder = json.JSONDecoder()
+    objs: list[dict] = []
+    idx = 0
+    n = len(text)
+    while idx < n:
+        pos = text.find("{", idx)
+        if pos == -1:
+            break
+        try:
+            obj, end = decoder.raw_decode(text, pos)
+        except json.JSONDecodeError:
+            idx = pos + 1
+            continue
+        if isinstance(obj, dict):
+            objs.append(obj)
+        idx = max(end, pos + 1)
+    if not objs:
+        return None
+    # Prefer the last dict containing integer-like keys (rubric indices).
+    for obj in reversed(objs):
+        if any(str(k).strip().isdigit() for k in obj):
+            return obj
+    return objs[-1]
+
+
+def _score_bit(raw: object) -> int:
+    if isinstance(raw, bool):
+        return 1 if raw else 0
+    if isinstance(raw, (int, float)):
+        return 1 if raw == 1 else 0
+    if isinstance(raw, str):
+        s = raw.strip().lower()
+        if s in ("1", "1.0", "true", "yes"):
+            return 1
+    return 0
 
 
 def rubric_score(judge, task: Task, text: str) -> Grade:
@@ -44,18 +82,41 @@ def rubric_score(judge, task: Task, text: str) -> Grade:
     prompt = _RUBRIC_PROMPT.format(rubric=rubric, question=task.prompt, answer=text)
     out = judge.run(prompt).text
     scores = _parse_json(out)
-    hits = sum(1 for i in range(len(points)) if int(scores.get(str(i), 0)) == 1)
+    if scores is None:
+        return Grade(0.0, False, f"0/{len(points)} rubric points (judge_parse_error)")
+    hits = sum(
+        1
+        for i in range(len(points))
+        if _score_bit(scores.get(str(i), scores.get(i, 0))) == 1
+    )
     frac = hits / len(points) if points else 0.0
     return Grade(frac, frac >= 0.5, f"{hits}/{len(points)} rubric points")
 
 
-def _verdict(judge, question: str, a: str, b: str) -> float:
-    out = judge.run(_PAIRWISE_PROMPT.format(question=question, a=a, b=b)).text.strip().upper()
-    if out.startswith("A"):
-        return 1.0
-    if out.startswith("B"):
-        return 0.0
+def _parse_verdict(raw: str) -> float:
+    """Parse A / B / TIE without letting words like 'Answer B' or 'Both' mis-match."""
+    cleaned = raw.strip()
+    if not cleaned:
+        return 0.5
+    # Check whole output, then last non-empty line, then first non-empty line for exact token.
+    lines = [ln.strip() for ln in cleaned.splitlines() if ln.strip()]
+    for candidate in (cleaned, lines[-1], lines[0]):
+        m = _EXACT_VERDICT.match(candidate)
+        if m:
+            tok = m.group(1).upper()
+            return 1.0 if tok == "A" else (0.0 if tok == "B" else 0.5)
+    if _TIE_WORD.search(cleaned):
+        return 0.5
+    m_ans = list(_ANSWER_VERDICT.finditer(cleaned))
+    if m_ans:
+        tok = m_ans[-1].group(1).upper()
+        return 1.0 if tok == "A" else (0.0 if tok == "B" else 0.5)
     return 0.5
+
+
+def _verdict(judge, question: str, a: str, b: str) -> float:
+    out = judge.run(_PAIRWISE_PROMPT.format(question=question, a=a, b=b)).text
+    return _parse_verdict(out)
 
 
 def pairwise(judge, task: Task, text_a: str, text_b: str) -> float:

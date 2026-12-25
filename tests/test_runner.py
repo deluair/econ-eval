@@ -1,7 +1,5 @@
-from pathlib import Path
-
-from econ_eval.models import Task, Completion
 from econ_eval import runner
+from econ_eval.models import Completion, Task
 
 
 class CountingAdapter:

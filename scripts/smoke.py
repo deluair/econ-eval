@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Live smoke: run one task end-to-end against both contestants + the judge.
 
 Run: uv run python scripts/smoke.py [task_id]
@@ -27,7 +28,7 @@ def main() -> int:
             print(f"[{name} / {a.model}] passed={g.passed} score={g.score:.2f} "
                   f"({g.detail}) latency={c.latency_s:.1f}s")
             print(f"  -> {c.text.strip()[:160]!r}\n")
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - surface live endpoint failures per adapter
             print(f"[{name} / {a.model}] FAIL: {type(e).__name__}: {e}\n")
     return 0
 

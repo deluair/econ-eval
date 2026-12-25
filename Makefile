@@ -1,12 +1,15 @@
 DATE := $(shell date +%Y-%m-%d)
 
-.PHONY: setup test probe eval report dry
+.PHONY: setup test verify probe eval report dry
 
 setup:
 	uv sync
 
 test:
 	uv run pytest -q
+
+verify:
+	bash scripts/verify.sh
 
 probe:
 	uv run python -m econ_eval probe

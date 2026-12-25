@@ -18,6 +18,10 @@ import subprocess
 import tempfile
 import time
 import uuid
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from econ_eval.models import Completion
 
 MODEL = "muse-spark-1.3-contributor"
 RETRIES = 3
@@ -54,19 +58,20 @@ def _session_usage(session_id: str) -> tuple[dict, str]:
     total = {"input_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0}
     model = served = ""
     for path in glob.glob(f"{SESSIONS}/*/*/*/{session_id}/session.jsonl"):
-        for line in open(path):
-            m = _SERVED.search(line)
-            if m:
-                served = m.group(1)
-            if '"model_completed"' not in line:
-                continue
-            ev = json.loads(line).get("payload", {}).get("event", {})
-            if ev.get("kind") != "model_completed":
-                continue
-            u = ev.get("usage", {}) or {}
-            for k in total:
-                total[k] += int(u.get(k, 0) or 0)
-            model = ev.get("model") or model
+        with open(path, encoding="utf-8") as fh:
+            for line in fh:
+                m = _SERVED.search(line)
+                if m:
+                    served = m.group(1)
+                if '"model_completed"' not in line:
+                    continue
+                ev = json.loads(line).get("payload", {}).get("event", {})
+                if ev.get("kind") != "model_completed":
+                    continue
+                u = ev.get("usage", {}) or {}
+                for k in total:
+                    total[k] += int(u.get(k, 0) or 0)
+                model = ev.get("model") or model
     return total, served or model
 
 
@@ -95,7 +100,7 @@ class MuseAdapter:
             self._workdir = tempfile.mkdtemp(prefix="econ-eval-muse-")
         return self._workdir
 
-    def run(self, prompt: str) -> "Completion":
+    def run(self, prompt: str) -> Completion:
         from econ_eval.models import Completion
 
         t0 = time.monotonic()
@@ -118,7 +123,11 @@ class MuseAdapter:
             try:
                 proc = subprocess.run(
                     cmd + [prompt],
-                    cwd=self._cwd(), capture_output=True, text=True, timeout=self.timeout_s,
+                    check=False,
+                    cwd=self._cwd(),
+                    capture_output=True,
+                    text=True,
+                    timeout=self.timeout_s,
                 )
                 rc, stderr = proc.returncode, proc.stderr
                 terminal, text = _parse_stream(proc.stdout)

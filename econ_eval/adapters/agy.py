@@ -14,6 +14,10 @@ import json
 import subprocess
 import tempfile
 import time
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from econ_eval.models import Completion
 
 MODEL = "gemini-3.8-flash-high"
 RETRIES = 3
@@ -39,33 +43,42 @@ class AgyAdapter:
             self._workdir = tempfile.mkdtemp(prefix="econ-eval-agy-")
         return self._workdir
 
-    def run(self, prompt: str) -> "Completion":
+    def run(self, prompt: str) -> Completion:
         from econ_eval.models import Completion
 
         t0 = time.monotonic()
         err = ""
         for attempt in range(RETRIES):
-            proc = subprocess.run(
-                [self.cli, "-p", PREAMBLE + prompt, "--output-format", "json", "--model", self.model,
-                 "--disable-slash-commands"],
-                capture_output=True, text=True, timeout=self.timeout_s,
-                cwd=self._cwd(), stdin=subprocess.DEVNULL,
-            )
-            data = _parse(proc.stdout)
-            # A 503 "No capacity" comes back as status ERROR with the text still filled;
-            # treat anything but SUCCESS as a failed attempt.
-            if proc.returncode == 0 and data.get("status") == "SUCCESS":
-                usage = data.get("usage", {}) or {}
-                return Completion(
-                    text=data.get("response", "") or "",
-                    tokens_in=int(usage.get("input_tokens", 0)),
-                    tokens_out=int(usage.get("output_tokens", 0)),
-                    latency_s=time.monotonic() - t0,
-                    model=self.model,
-                    raw={"usage": usage, "conversation_id": data.get("conversation_id")},
+            try:
+                proc = subprocess.run(
+                    [self.cli, "-p", PREAMBLE + prompt, "--output-format", "json",
+                     "--model", self.model, "--disable-slash-commands"],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    timeout=self.timeout_s,
+                    cwd=self._cwd(),
+                    stdin=subprocess.DEVNULL,
                 )
-            err = data.get("error") or proc.stderr[:500] or f"exit {proc.returncode}"
-            time.sleep(15 * (attempt + 1))
+            except subprocess.TimeoutExpired:
+                err = f"timed out after {self.timeout_s} s"
+            else:
+                data = _parse(proc.stdout)
+                # A 503 "No capacity" comes back as status ERROR with the text still filled;
+                # treat anything but SUCCESS as a failed attempt.
+                if proc.returncode == 0 and data.get("status") == "SUCCESS":
+                    usage = data.get("usage", {}) or {}
+                    return Completion(
+                        text=data.get("response", "") or "",
+                        tokens_in=int(usage.get("input_tokens", 0)),
+                        tokens_out=int(usage.get("output_tokens", 0)),
+                        latency_s=time.monotonic() - t0,
+                        model=self.model,
+                        raw={"usage": usage, "conversation_id": data.get("conversation_id")},
+                    )
+                err = data.get("error") or proc.stderr[:500] or f"exit {proc.returncode}"
+            if attempt < RETRIES - 1:
+                time.sleep(15 * (attempt + 1))
         raise RuntimeError(f"agy failed after {RETRIES} attempts: {err}")
 
 

@@ -1,7 +1,5 @@
-from types import SimpleNamespace
-
-from econ_eval.models import Task, Completion
-from econ_eval.graders import numeric, exact, code_exec, judge
+from econ_eval.graders import code_exec, exact, judge, numeric
+from econ_eval.models import Completion, Task
 
 
 def mk(grader, track="quantitative", prompt="q"):

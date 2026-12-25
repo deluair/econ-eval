@@ -1,37 +1,74 @@
 """Numeric-tolerance grader (objective)."""
 from __future__ import annotations
 
+import math
 import re
 
 from econ_eval.models import Grade, Task
 
-_NUM = re.compile(r"[-+]?\d[\d,]*\.?\d*(?:[eE][-+]?\d+)?")
+_NUM = re.compile(r"[-+]?(?:\d+(?:,\d+)*(?:\.\d+)?|\.\d+)(?:[eE][-+]?\d+)?")
+_ANSWER_LABEL = re.compile(r"\banswer[*_`]*\s*[:=]\s*(.*)$", re.IGNORECASE)
+_SIGNED_CURRENCY = re.compile(r"([+-])\s*[$€£¥৳]\s*(?=[\d.])")
+_UNICODE_MINUS = re.compile(r"[\u2212\u2013]\s*(?=[\d.$€£¥৳])")
 
 
-def extract_number(text: str) -> float | None:
-    # Prefer an explicit "ANSWER:" line if present.
-    for line in reversed(text.splitlines()):
-        if "answer" in line.lower():
-            m = _NUM.findall(line)
-            if m:
-                return _to_float(m[-1])
-    m = _NUM.findall(text)
-    return _to_float(m[-1]) if m else None
+def _normalize_numeric_text(text: str) -> str:
+    """Normalize Unicode minus/en-dash signs and signed currency prefixes."""
+    normalized = _UNICODE_MINUS.sub("-", text)
+    return _SIGNED_CURRENCY.sub(r"\1", normalized)
 
 
 def _to_float(s: str) -> float | None:
     try:
-        return float(s.replace(",", ""))
+        val = float(s.replace(",", ""))
     except ValueError:
         return None
+    return val if math.isfinite(val) else None
+
+
+def extract_number(text: str) -> float | None:
+    """Extract the final answer number, preferring explicit ANSWER: lines."""
+    clean = _normalize_numeric_text(text)
+    lines = clean.splitlines()
+    # First pass: explicit "ANSWER:" / "ANSWER =" label (parse the RHS only).
+    for line in reversed(lines):
+        label = _ANSWER_LABEL.search(line)
+        if label:
+            m = _NUM.findall(label.group(1))
+            if m:
+                val = _to_float(m[-1])
+                if val is not None:
+                    return val
+    # Second pass: fallback line mentioning "answer" without explicit delimiter.
+    for line in reversed(lines):
+        if "answer" in line.lower():
+            m = _NUM.findall(line)
+            if m:
+                val = _to_float(m[-1])
+                if val is not None:
+                    return val
+    m = _NUM.findall(clean)
+    return _to_float(m[-1]) if m else None
+
+
+def relative_error(got: float, ref: float) -> float:
+    """Non-negative relative error |got - ref| / |ref| (or |got| when ref == 0)."""
+    if not math.isfinite(ref):
+        raise ValueError(f"reference must be finite, got {ref!r}")
+    if not math.isfinite(got):
+        return math.inf
+    return abs(got - ref) / abs(ref) if ref != 0 else abs(got)
 
 
 def grade(task: Task, text: str) -> Grade:
     ref = float(task.grader["reference"])
-    tol = float(task.grader.get("tolerance_pct", 0.5)) / 100.0
+    tol_pct = float(task.grader.get("tolerance_pct", 0.5))
+    if tol_pct < 0 or not math.isfinite(tol_pct):
+        raise ValueError(f"tolerance_pct must be finite and non-negative, got {tol_pct!r}")
+    tol = tol_pct / 100.0
     got = extract_number(text)
     if got is None:
         return Grade(0.0, False, "no number found")
-    rel = abs(got - ref) / ref if ref != 0 else abs(got)
+    rel = relative_error(got, ref)
     passed = rel <= tol
     return Grade(1.0 if passed else 0.0, passed, f"got={got} ref={ref} rel={rel:.4f}")

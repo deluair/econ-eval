@@ -3,6 +3,10 @@ from __future__ import annotations
 
 import os
 import time
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from econ_eval.models import Completion
 
 API_URL = "https://openrouter.ai/api/v1/chat/completions"
 # Reasoning models spend output tokens on thinking before the visible answer,
@@ -22,7 +26,7 @@ class OpenRouterAdapter:
             raise RuntimeError("OPENROUTER_API_KEY (or OPENAI_API_KEY) is not set")
         return key
 
-    def run(self, prompt: str) -> "Completion":
+    def run(self, prompt: str) -> Completion:
         import httpx
 
         from econ_eval.models import Completion
@@ -47,7 +51,7 @@ class OpenRouterAdapter:
                     )
                 r.raise_for_status()
                 data = r.json()
-                if "choices" not in data:
+                if not data.get("choices"):
                     raise RuntimeError(f"no choices in response: {str(data)[:200]}")
                 break
             except (httpx.HTTPStatusError, httpx.TransportError, RuntimeError):

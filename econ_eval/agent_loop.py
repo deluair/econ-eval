@@ -31,6 +31,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -144,29 +145,38 @@ def _exec_tool(adapter, workdir: Path, name: str, args: dict) -> tuple[str, Comp
             return f"wrote {p.stat().st_size} bytes to {rel}", None
         if name == "run_python":
             timeout_s = int(args.get("timeout_s", RUN_TIMEOUT_S))
+            cleanup_target: Path | None = None
             if args.get("path"):
                 target = _safe_path(workdir, str(args["path"]).strip())
                 if not target.exists():
                     return f"ERROR: no such file: {args['path']}", None
-                cmd = ["uv", "run", "python", str(target)]
+                cmd = [sys.executable, str(target)]
             else:
                 code = args.get("code", args.get("_body", ""))
                 if not str(code).strip():
                     return "ERROR: run_python needs `code:` or `path:`", None
                 with tempfile.NamedTemporaryFile(
-                    "w", suffix=".py", dir=workdir, delete=False
+                    "w", suffix=".py", dir=workdir, delete=False, encoding="utf-8"
                 ) as f:
                     f.write(str(code))
                     target = Path(f.name)
-                cmd = ["uv", "run", "python", str(target)]
+                    cleanup_target = target
+                cmd = [sys.executable, str(target)]
             t0 = time.monotonic()
             try:
                 proc = subprocess.run(
-                    cmd, capture_output=True, text=True,
-                    timeout=timeout_s, cwd=workdir,
+                    cmd,
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    timeout=timeout_s,
+                    cwd=workdir,
                 )
             except subprocess.TimeoutExpired:
                 return "timeout", None
+            finally:
+                if cleanup_target is not None:
+                    cleanup_target.unlink(missing_ok=True)
             dt = time.monotonic() - t0
             out = (proc.stdout or "") + (proc.stderr or "")
             return _truncate(f"exit={proc.returncode} time={dt:.1f}s\n{out.strip()}"), None

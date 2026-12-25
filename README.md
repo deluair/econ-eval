@@ -28,35 +28,44 @@ leaderboard at [huggingface.co/spaces/deluair/econ-eval](https://huggingface.co/
 
 ## Leaderboard
 
-| # | model | score | 95% CI | total cost | cost per correct | vs Opus |
+| # | model | score | 95% CI | total cost | cost per correct | vs Opus (sign p / Holm p) |
 |---|---|---|---|---|---|---|
-| 1 | deepseek-flash (V4.1) | 0.992 | [0.975, 1.000] | $0.0803 | $0.000803 | tied (p=0.375) |
+| 1 | deepseek-flash (V4.1) | 0.992 | [0.975, 1.000] | $0.0803 | $0.000803 | tied (p=0.375 / 1.000) |
 | 2 | claude-opus-4-8 | 0.979 | [0.951, 0.997] | $7.8015 | $0.078015 | reference |
-| 3 | moonshotai/kimi-k3 | 0.975 | [0.949, 0.996] | $2.5008 | $0.025008 | tied (p=1.000) |
-| 4 | muse-spark-1.3-contributor | 0.972 | [0.930, 1.000] | $0.5977 | $0.006099 | tied (p=0.727) |
-| 5 | google/gemini-3.6-flash | 0.956 | [0.918, 0.988] | $1.1091 | $0.011091 | tied (p=0.125) |
-| 6 | openai/gpt-5.6-luna | 0.947 | [0.905, 0.984] | $0.0257 | $0.000257 | tied (p=0.125) |
-| 7 | x-ai/grok-4.5 | 0.940 | [0.895, 0.980] | $0.4953 | $0.004953 | loses (p=0.016) |
-| 8 | deepseek/deepseek-v4-flash-0731 | 0.934 | [0.889, 0.975] | $0.0332 | $0.000332 | loses (p=0.008) |
-| 9 | minimax/minimax-m3 | 0.922 | [0.866, 0.969] | $0.1974 | $0.002035 | loses (p=0.004) |
-| 10 | nvidia/nemotron-3-ultra-550b-a55b | 0.899 | [0.809, 0.973] | $0.2210 | $0.002377 | loses (p=0.031) |
-| 11 | glm-5.2 | 0.873 | [0.761, 0.949] | $0.0388 | $0.000408 | loses (p=0.002) |
-| 12 | meta-llama/llama-4-maverick | 0.864 | [0.783, 0.934] | $0.0139 | $0.000143 | loses (p=0.002) |
+| 3 | moonshotai/kimi-k3 | 0.975 | [0.949, 0.996] | $2.5008 | $0.025008 | tied (p=1.000 / 1.000) |
+| 4 | muse-spark-1.3-contributor | 0.972 | [0.930, 1.000] | $0.5977 | $0.006099 | tied (p=0.727 / 1.000) |
+| 5 | google/gemini-3.6-flash | 0.956 | [0.918, 0.988] | $1.1091 | $0.011091 | tied (p=0.125 / 0.625) |
+| 6 | openai/gpt-5.6-luna | 0.947 | [0.905, 0.984] | $0.0257 | $0.000257 | tied (p=0.125 / 0.625) |
+| 7 | x-ai/grok-4.5 | 0.940 | [0.895, 0.980] | $0.4953 | $0.004953 | loses (p=0.016 / 0.109) |
+| 8 | deepseek/deepseek-v4-flash-0731 | 0.934 | [0.889, 0.975] | $0.0332 | $0.000332 | loses (p=0.008 / 0.062) |
+| 9 | minimax/minimax-m3 | 0.922 | [0.866, 0.969] | $0.1974 | $0.002035 | loses (p=0.004 / 0.035) |
+| 10 | nvidia/nemotron-3-ultra-550b-a55b | 0.899 | [0.809, 0.973] | $0.2210 | $0.002377 | loses (p=0.031 / 0.188) |
+| 11 | glm-5.2 | 0.873 | [0.761, 0.949] | $0.0388 | $0.000408 | loses (p=0.002 / 0.021) |
+| 12 | meta-llama/llama-4-maverick | 0.864 | [0.783, 0.934] | $0.0139 | $0.000143 | loses (p=0.002 / 0.021) |
 
 Score is the mean over 20 tasks of each task's mean over 5 samples. Cost covers
-all 100 completions per model. "vs Opus" is an exact two-sided sign test on
-per-task means, alpha = 0.05.
+all 100 completions per model. "vs Opus" reports the exact two-sided binomial
+sign test on per-task means (alpha = 0.05) alongside the Holm-Bonferroni
+FWER-adjusted p-value across the 11 simultaneous comparisons. Six models lose
+at unadjusted alpha = 0.05; three (`minimax-m3`, `glm-5.2`, `llama-4-maverick`)
+remain significant after Holm-Bonferroni correction. Paired hierarchical
+bootstrap CIs on $\Delta = \text{challenger} - \text{Opus}$ show a sharper
+contrast for `gpt-5.6-luna` ($\Delta = -0.032$, 95% CI $[-0.066, -0.003]$,
+1W/6L/13T, exact Wilcoxon $p = 0.063$): its single win is small while its six
+losses carry larger score gaps.
 
 **The headline (2026-09-10): DeepSeek V4.1 Flash, on its release day, is the
 first model to outscore Opus 4.8 on this suite, 0.992 to 0.979, at 1/97th the
 cost per correct answer.** It is perfect on all three non-writing tracks and
 tops the writing track. It beats Opus on four of the five tasks where they
 differ and loses one (the Bangla op-ed, 0.90 vs 0.95), which with 20 tasks does
-not clear significance (p = 0.375): a statistical tie, in its favour. The
-2026-08-01 headline still holds underneath: `gpt-5.6-luna` scores 0.947,
-indistinguishable from Opus (p = 0.125) at 1/304th the cost per correct answer.
-Five models survive the Opus comparison: DeepSeek V4.1 Flash, Kimi K3, Muse
-Spark 1.3, Gemini 3.6 Flash, and Luna. Six do not.
+not clear significance (p = 0.375, $\Delta = +0.014$, 95% CI $[-0.008, +0.039]$):
+a statistical tie, in its favour. The 2026-08-01 headline still holds underneath
+on the sign test: `gpt-5.6-luna` scores 0.947, indistinguishable from Opus
+(sign test p = 0.125) at 1/304th the cost per correct answer, though its paired
+mean-difference CI sits just below zero. Five models survive the unadjusted
+Opus sign test: DeepSeek V4.1 Flash, Kimi K3, Muse Spark 1.3, Gemini 3.6 Flash,
+and Luna. Six do not (three after Holm-Bonferroni FWER control).
 
 Meta's Muse Spark 1.3, run through the Muse Code CLI on its subscription,
 places fourth at 0.972. It tops the writing track (0.980) and is the only model
@@ -67,12 +76,12 @@ format slips it would sit at 0.992, level with DeepSeek.
 
 The cost column is not like for like, and correcting it does not change the
 conclusion. Opus runs through the `claude` CLI, so its `input_tokens` carry the
-entire Claude Code harness context: 8,287 tokens per call against a 101-token
-median for the raw API models. Substituting that median and keeping Opus's real
-output tokens gives **$3.7088 total, $0.037088 per correct**, still 144x Luna.
-Both figures are reported so neither flatters the result. Muse Spark carries
-the same caveat, at 57,539 input tokens per call through the Muse Code CLI,
-priced here at Meta's contributor API rate although the run itself was
+entire Claude Code harness context: 8,287 tokens per call against a 102-token
+median across the ten raw-API models. Substituting that median and keeping
+Opus's real output tokens gives **$3.7091 total, $0.037091 per correct**, still
+144x Luna. Both figures are reported so neither flatters the result. Muse Spark
+carries the same caveat, at 57,539 input tokens per call through the Muse Code
+CLI, priced here at Meta's contributor API rate although the run itself was
 subscription prompts.
 
 ## Leaderboard B: 50 tasks, GPT-6 Astra judge
@@ -82,22 +91,41 @@ GPT-6 Astra. Five models ran on 2026-09-15; Meta Muse Wonder 1.0 was added
 2026-10-13, through the Muse Code CLI in both its contributor and full modes;
 Google Gemini 4 Argon (high effort, through agy) was added 2026-10-15.
 
-| # | model | score | 95% CI | total cost | vs Astra |
+| # | model | score | 95% CI | total cost | vs Astra (sign p / Holm p) |
 |---|---|---|---|---|---|
 | 1 | gpt-6-astra | 0.983 | [0.966, 0.996] | subscription | reference |
-| 2 | muse-wonder-1.0-contributor | 0.978 | [0.951, 0.998] | subscription | tied (p=1.000) |
-| 3 | gemini-3.8-flash-high | 0.977 | [0.950, 0.998] | subscription | tied (p=1.000) |
-| 4 | muse-wonder-1.0 | 0.977 | [0.947, 1.000] | subscription | tied (p=1.000) |
-| 5 | gemini-4-argon-high | 0.971 | [0.942, 0.995] | subscription | tied (p=1.000) |
-| 6 | muse-spark-1.3-contributor | 0.966 | [0.938, 0.988] | $1.28 | loses (p=0.039) |
-| 7 | deepseek-flash (V4.1) | 0.960 | [0.916, 0.991] | $0.31 | tied (p=0.180) |
-| 8 | claude-fable-5-1 | 0.948 | [0.913, 0.979] | $11.66 | tied (p=0.549) |
+| 2 | muse-wonder-1.0-contributor | 0.978 | [0.951, 0.998] | subscription | tied (p=1.000 / 1.000) |
+| 3 | gemini-3.8-flash-high | 0.977 | [0.950, 0.998] | subscription | tied (p=1.000 / 1.000) |
+| 4 | muse-wonder-1.0 | 0.977 | [0.947, 1.000] | subscription | tied (p=1.000 / 1.000) |
+| 5 | gemini-4-argon-high | 0.971 | [0.942, 0.995] | subscription | tied (p=1.000 / 1.000) |
+| 6 | muse-spark-1.3-contributor | 0.966 | [0.938, 0.988] | $1.28 | tied (p=0.065 / 0.458) |
+| 7 | deepseek-flash (V4.1) | 0.960 | [0.916, 0.991] | $0.31 | tied (p=0.180 / 1.000) |
+| 8 | claude-fable-5-1 | 0.948 | [0.913, 0.979] | $11.66 | tied (p=0.549 / 1.000) |
 
-Same scoring and sign test as the table above, with Astra as the reference.
-Wonder ran 2 samples per task (5 for the earlier models), to cut token cost,
-so its intervals are a little wider. Argon ran 1 sample per task, a deliberately
-small run, so its score is the least stable on the board. Fable is compared on the 47 tasks it
-completed. Scores cover the 50 shared tasks only; [results/report-2026-10-13.md](results/report-2026-10-13.md) and [results/report-2026-10-15.md](results/report-2026-10-15.md) also count the agent-pilot task some models ran, so their Astra and DeepSeek rows differ in the third decimal.
+Same scoring, sign test, and Holm-Bonferroni FWER adjustment (7 comparisons) as
+the table above, with Astra as the reference. Wonder ran 2 samples per task (5
+for the earlier models), to cut token cost, so its intervals are a little wider.
+Argon ran 1 sample per task, a deliberately small run, so its score is the least
+stable on the board. Fable is compared on the 47 tasks it completed. Scores
+cover the 50 shared tasks only; [results/report-2026-10-13.md](results/report-2026-10-13.md)
+and [results/report-2026-10-15.md](results/report-2026-10-15.md) also count the
+agent-pilot task some models ran, so their Astra and DeepSeek rows differ in the
+third decimal.
+
+**Audit correction (2026-12-25):** Earlier versions of this table listed
+`muse-spark-1.3-contributor` as `loses (p=0.039)` against GPT-6 Astra. A
+forensic audit of `stats.py` traced that to an IEEE-754 summation-order artifact
+on `review-agent-brief`: Muse Spark scored `[0.8, 0.8, 0.6, 0.8, 0.8]` and
+Astra scored `[0.8, 0.8, 0.8, 0.6, 0.8]` — identical exact mean `0.76`, but
+raw `np.mean` differed by $1.11 \times 10^{-16}$, turning a tie into a phantom
+loss (`2W/10L/38T` instead of `2W/9L/39T`). With compensated summation
+(`math.fsum`) and a `1e-12` tie tolerance, Muse Spark ties Astra (`p = 0.065`,
+Holm `p = 0.458`, exact Wilcoxon `p = 0.070`, paired $\Delta = -0.017$, 95% CI
+$[-0.043, +0.004]$). Across all seven challengers on Leaderboard B, **no model
+is statistically distinguishable from GPT-6 Astra on the sign test** (and none
+clears Holm-Bonferroni FWER control on either the sign test or exact Wilcoxon
+signed-rank; `claude-fable-5-1` is the only model with an unadjusted Wilcoxon
+`p = 0.043`, Holm `p = 0.301`).
 
 **Gemini 4 Argon ties Astra and every other model on the board.** It is perfect
 on the quantitative, reasoning, coding and finance tracks and loses points only
@@ -114,8 +142,9 @@ are perfect on the quantitative, reasoning, coding and finance tracks and lose
 points only on writing (0.938 contributor, 0.925 full) and review (0.887,
 0.900). The weakest task for both is `write-cover-paragraph` (2 of 4 rubric
 points on every sample), then `review-agent-brief`, `write-abstract-150`, and
-one Bangla or referee-comment task each. Wonder improves on Muse Spark 1.3,
-which loses to Astra on the sign test; Wonder does not.
+one Bangla or referee-comment task each. Pointwise, Wonder closes the coding
+format gap and lifts overall score over Muse Spark 1.3 (0.978/0.977 vs 0.966),
+though both sit within statistical parity of Astra on the 50-task sign test.
 
 Wonder needed a harness fix to be scored at all: with shell and file writes
 enabled, every coding prompt sat waiting for a tool approval until timeout.
@@ -257,23 +286,23 @@ it counts as a failure is a policy choice this benchmark makes explicit.
 | moonshotai/kimi-k3 | 48.7 | 1,635 |
 | muse-spark-1.3-contributor | 41.6 | 1,114 |
 | claude-opus-4-8 | 22.5 | 1,463 |
-| deepseek/deepseek-v4-flash-0731 | 19.5 | 1,126 |
+| deepseek/deepseek-v4-flash-0731 | 19.5 | 1,127 |
 | minimax/minimax-m3 | 17.7 | 1,586 |
 | x-ai/grok-4.5 | 12.5 | 731 |
 | google/gemini-3.6-flash | 7.4 | 1,462 |
 | deepseek-flash (V4.1) | 6.9 | 1,311 |
-| openai/gpt-5.6-luna | 5.4 | 414 |
+| openai/gpt-5.6-luna | 5.4 | 415 |
 | glm-5.2 | 5.4 | 153 |
 | nvidia/nemotron-3-ultra-550b-a55b | 4.8 | 597 |
-| meta-llama/llama-4-maverick | 4.8 | 152 |
+| meta-llama/llama-4-maverick | 4.8 | 153 |
 
 Gemini 3.6 Flash costs 43x more per correct answer than Luna while being only
 12.5x more expensive per output token. The remainder is verbosity: 1,462 output
-tokens per call against Luna's 414. Kimi K3 buys its statistical tie with Opus
+tokens per call against Luna's 415. Kimi K3 buys its statistical tie with Opus
 at 3.1x less cost, but at 9x Luna's latency and the slowest wall clock in the
-field. GLM 5.2 and Llama 4 Maverick are the terse ones at ~150 tokens per call,
+field. GLM 5.2 and Llama 4 Maverick are the terse ones at ~153 tokens per call,
 which is most of why they are the cheapest per correct answer despite ranking
-9th and 10th on quality.
+11th and 12th on quality.
 
 Latencies were measured with up to ten evals running in parallel (five for the
 DeepSeek V4.1 Flash and Muse Spark runs), so treat them as relative rather than
@@ -288,6 +317,7 @@ hidden thinking, which the DeepSeek endpoint bills as output.
 | fable | `claude-fable-5-1` | `claude` CLI, subscription (2026-09-15 run) | 10.00 | 50.00 |
 | astra | `gpt-6-astra` | `codex exec` CLI, ChatGPT plan, reasoning high (2026-09-15 run) | subscription | subscription |
 | gemini-3.8-flash | `gemini-3.8-flash-high` | `agy` CLI, Google AI Ultra (2026-09-15 run) | subscription | subscription |
+| gemini-4-argon | `gemini-4-argon-high` | `agy` CLI, Google AI subscription (2026-10-15 run) | subscription | subscription |
 | muse-wonder | `muse-wonder-1.0-contributor` | `muse` CLI (Muse Code), subscription, contributor mode, text-only (2026-10-13 run) | subscription | subscription |
 | muse-wonder-full | `muse-wonder-1.0` | `muse` CLI (Muse Code), subscription, contributor mode off, text-only (2026-10-13 run) | subscription | subscription |
 | opus | `claude-opus-4-8` | `claude` CLI, subscription | 5.00 | 25.00 |
@@ -374,10 +404,13 @@ cached completion for it. Add tasks, do not rewrite them.
 
 ## Grading
 
-**Objective tracks** need no judge. `numeric` extracts the answer and applies a
-relative tolerance; a missing or unparsable number scores 0, which is why "no
-number found" appears as a failure mode. `code_exec` runs the model's code
-against assertions and scores 0 on any exception.
+**Objective tracks** need no judge. `numeric` extracts the answer (preferring
+explicit `ANSWER:` lines, normalizing Unicode minus signs and signed currency
+strings) and applies the non-negative relative error `abs(got - ref) / abs(ref)`
+(or `abs(got)` when `ref == 0`); a missing or unparsable number scores 0, which
+is why "no number found" appears as a failure mode. `code_exec` runs the
+model's code (preferring `python`-tagged fences over unlabeled output fences)
+against assertions in an isolated subprocess and scores 0 on any exception.
 
 **Subjective tracks** are rubric graded: the judge sees the task, the answer,
 and a numbered rubric, and returns a JSON map of rubric index to 0 or 1. Score
@@ -400,34 +433,74 @@ The judge is **Claude Opus 5** (`claude-opus-5`), called through the same
 
 1. **The judge is not neutral.** Opus 5 grading Opus 4.8 is same-family
    refereeing, and Opus 4.8's subjective scores should be read with that in
-   mind. Its top-line lead comes from the writing track, which is judged. The
-   objective tracks are immune, being deterministically graded, and there Opus
-   ties five other models exactly.
-2. **All 500 subjective rows are graded by one judge.** Judges are not
-   interchangeable, so mixing them would void cross-model comparison. When the
-   judge changed, every row was regraded, not just the ungraded ones.
+   mind (consistent with independent-validation principles under Federal
+   Reserve **SR 26-2**, a contestant-affiliated judge cannot serve as an
+   independent validator). Its top-line lead comes from the writing track,
+   which is judged. The objective tracks are immune, being deterministically
+   graded, and there Opus ties five other models exactly.
+2. **All 600 subjective rows on Leaderboard A are graded by one judge.** Judges
+   are not interchangeable, so mixing them would void cross-model comparison.
+   When the judge changed, every row was regraded, not just the ungraded ones.
    `DONE_PREFIX` in `scripts/regrade_judge.py` enforces this: changing judges
    means changing that string, which invalidates every existing grade.
 
 ## Statistics
 
-- **Point score**: mean over tasks of each task's mean over its 5 samples, so a
-  task with more samples cannot dominate.
-- **95% CI**: percentile bootstrap, 5,000 iterations, seed 0. Resamples tasks
-  with replacement, and within each resampled task resamples its samples. This
-  is a task-level CI, so it widens when models disagree across tasks rather
-  than across repeats of one task.
+- **Point score**: mean over tasks of each task's compensated mean
+  (`math.fsum`) over its samples, so a task with more samples cannot dominate
+  and IEEE-754 summation order cannot manufacture phantom non-ties.
+- **Marginal 95% CI**: hierarchical percentile bootstrap, 5,000 iterations,
+  seed 0. Resamples tasks with replacement, and within each resampled task
+  resamples its samples. This is a task-level CI, so it widens when models
+  disagree across tasks rather than across repeats of one task.
+- **Paired mean-difference 95% CI**: `stats.paired_diff_ci` resamples paired
+  tasks jointly with replacement to preserve cross-task difficulty covariance,
+  yielding tighter inference on $\Delta = \text{challenger} - \text{anchor}$
+  than comparing overlapping marginal CIs.
 - **Head to head**: exact two-sided binomial sign test on per-task mean
-  differences, ties dropped, alpha = 0.05. The harness refuses to name a winner
-  above that threshold, which is why three models are reported as tied with
-  Opus rather than ranked below it.
+  differences (ties within `1e-12` dropped, alpha = 0.05) and exact two-sided
+  Wilcoxon signed-rank test (Wilcoxon 1945; exact doubled-midrank dynamic
+  programming for $n \le 50$ nonzero tasks, tie- and continuity-corrected
+  normal approximation above 50). The harness refuses to name a winner above
+  alpha = 0.05, which is why five models on Leaderboard A and all seven
+  challengers on Leaderboard B are reported as tied with their reference rather
+  than ranked below it.
+- **Multiple-testing control**: `stats.holm_bonferroni` (Holm 1979, FWER) and
+  `stats.benjamini_hochberg` (Benjamini & Hochberg 1995, FDR) adjust p-values
+  across simultaneous challenger comparisons on each leaderboard.
+- **Diagnostics**: `stats.task_discrimination` measures per-task spread and
+  ceiling saturation; `stats.cohens_kappa` measures inter-rater agreement for
+  rubric/judge audits.
 
-Pure numpy, no scipy. Deterministic given the seed.
+Pure numpy and Python standard library, no scipy. Deterministic given the seed.
 
-With 20 tasks, the sign test needs a challenger to lose 7 or more decided tasks
-without winning any to reach p < 0.05. That is a coarse instrument: it cannot
-distinguish "as good as Opus" from "not yet proven worse". Read the three ties
-as the latter.
+With 20 tasks, an exact two-sided sign test needs a challenger to lose **6 or
+more** decided tasks without winning any to reach p < 0.05
+($2 \times 2^{-6} = 0.03125 < 0.05$, vs $2 \times 2^{-5} = 0.0625$ at 5). That
+is still a coarse instrument: it cannot distinguish "as good as Opus" from "not
+yet proven worse". Read the five ties on Leaderboard A (and all seven ties on
+Leaderboard B) as the latter.
+
+## Primary Sources & Methodological Citations
+
+- **International trade & complexity**: Balassa (1965), *Trade Liberalisation
+  and "Revealed" Comparative Advantage*, The Manchester School; Gaulier &
+  Zignago (2010), *BACI: International Trade Database at the Product-Level*,
+  CEPII Working Paper 2010-23 (Etalab 2.0); Hausmann & Hidalgo (2011), *The
+  Network Structure of Economic Output*, Journal of Economic Growth; WTO
+  Applied MFN Tariff Profiles.
+- **Financial economics & systemic risk**: Brownlees & Engle (2017), *SRISK: A
+  Conditional Capital Shortfall Measure of Systemic Risk*, Review of Financial
+  Studies; Eisenberg & Noe (2001), *Systemic Risk in Financial Systems*,
+  Management Science; Adrian, Crump & Moench (2013), *Pricing the Term
+  Structure with Linear Regressions*, Journal of Financial Economics (NY Fed
+  ACM series); Basel Committee on Banking Supervision (Basel III CET1); Federal
+  Reserve **SR 26-2** (model risk management and independent validation
+  standards).
+- **Statistical inference**: Wilcoxon (1945), *Individual Comparisons by
+  Ranking Methods*, Biometrics Bulletin; Holm (1979), *A Simple Sequentially
+  Rejective Multiple Test Procedure*, Scandinavian Journal of Statistics;
+  Benjamini & Hochberg (1995), *Controlling the False Discovery Rate*, JRSS-B.
 
 ## Setup
 
@@ -449,7 +522,9 @@ make probe    # confirm every contestant and the judge are reachable
 make dry      # print task and call counts, no model calls
 make eval     # all tasks x all models x N=5, graded and cached
 make report   # results/report-<date>.md plus the quality-vs-cost plot
-make test     # 80 unit tests, no live calls
+make test     # 126 unit & mathematical-invariant tests, no live calls
+make verify   # full local-CI gate: hygiene, ruff, pytest, offline HF export check
+bash scripts/verify.sh
 
 # one model at a time, which is how the fleet was actually run
 uv run python -m econ_eval --date <date> eval -n 5 --models grok
@@ -491,8 +566,9 @@ two judged tracks and a single arithmetic task. Concretely:
 - **The judged tracks carry the ranking, and the judge is related to one
   contestant.** A neutral judge with sufficient quota would strengthen every
   subjective conclusion here.
-- **20 tasks is a coarse sign test.** Three ties with Opus mean "not proven
-  worse", not "proven equal".
+- **20 tasks is a coarse sign test.** Five ties with Opus on Leaderboard A (and
+  seven ties with Astra on Leaderboard B) mean "not proven worse", not "proven
+  equal".
 
 The next tasks worth adding follow the RCA pattern: multi-step chains where an
 early unit error propagates, netting and aggregation traps, questions whose

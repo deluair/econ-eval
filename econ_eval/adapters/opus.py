@@ -11,31 +11,37 @@ from __future__ import annotations
 import json
 import subprocess
 import time
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from econ_eval.models import Completion
 
 MODEL = "claude-opus-4-8"
 RETRIES = 3
 
 
-def _parse(stdout: str):
+def _parse(stdout: str) -> tuple[str, dict, bool]:
     env = json.loads(stdout)
     if isinstance(env, dict):
         u = env.get("usage", {}) or {}
-        return env.get("result", ""), u
+        is_err = bool(env.get("is_error")) or env.get("subtype") == "error"
+        return env.get("result", ""), u, is_err
     # array of stream events
     result_el = next(
         (e for e in reversed(env) if isinstance(e, dict) and e.get("type") == "result"),
         None,
     )
     if result_el is not None:
-        return result_el.get("result", ""), (result_el.get("usage", {}) or {})
+        is_err = bool(result_el.get("is_error")) or result_el.get("subtype") == "error"
+        return result_el.get("result", ""), (result_el.get("usage", {}) or {}), is_err
     asst = [e for e in env if isinstance(e, dict) and e.get("type") == "assistant"]
     if asst:
         msg = asst[-1].get("message", {})
         text = "".join(
             b.get("text", "") for b in msg.get("content", []) if b.get("type") == "text"
         )
-        return text, (msg.get("usage", {}) or {})
-    return "", {}
+        return text, (msg.get("usage", {}) or {}), False
+    return "", {}, False
 
 
 class OpusAdapter:
@@ -46,25 +52,41 @@ class OpusAdapter:
         self.name = name
         self.model = model
 
-    def run(self, prompt: str) -> "Completion":
+    def run(self, prompt: str) -> Completion:
         from econ_eval.models import Completion
 
         t0 = time.monotonic()
-        # The CLI intermittently exits non-zero under concurrent invocation, so
-        # a failed call is retried with backoff before giving up.
+        err = ""
+        text, usage = "", {}
+        # The CLI intermittently exits non-zero or returns an exit-0 is_error envelope
+        # under rate limits or concurrent invocation; retry with backoff before failing.
         for attempt in range(RETRIES):
-            proc = subprocess.run(
-                [self.cli, "-p", prompt, "--output-format", "json", "--model", self.model],
-                capture_output=True, text=True, timeout=self.timeout_s,
-            )
-            if proc.returncode == 0:
-                break
+            try:
+                proc = subprocess.run(
+                    [self.cli, "-p", prompt, "--output-format", "json", "--model", self.model],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    timeout=self.timeout_s,
+                )
+            except subprocess.TimeoutExpired:
+                err = f"timed out after {self.timeout_s} s"
+            else:
+                if proc.returncode == 0:
+                    try:
+                        text, usage, is_err = _parse(proc.stdout)
+                    except json.JSONDecodeError as exc:
+                        err = f"invalid JSON from claude CLI: {exc}"
+                    else:
+                        if not is_err:
+                            break
+                        err = f"claude CLI api_error envelope: {text[:300]}"
+                else:
+                    err = f"claude CLI failed ({proc.returncode}): {proc.stderr[:500]}"
             if attempt == RETRIES - 1:
-                raise RuntimeError(
-                    f"claude CLI failed ({proc.returncode}): {proc.stderr[:500]}")
+                raise RuntimeError(err)
             time.sleep(10 * (attempt + 1))
         latency = time.monotonic() - t0
-        text, usage = _parse(proc.stdout)
         return Completion(
             text=text,
             tokens_in=int(usage.get("input_tokens", 0)),

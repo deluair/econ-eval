@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from econ_eval.models import Task, VALID_TRACKS, VALID_GRADERS
+from econ_eval.models import VALID_GRADERS, VALID_TRACKS, Task
 
 TASK_DIR = Path(__file__).resolve().parent.parent / "tasks"
 TASK_FILES = sorted(TASK_DIR.glob("*.yaml"))

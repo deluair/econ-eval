@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import argparse
 import sys
-from pathlib import Path
 
 from econ_eval import config
 from econ_eval.models import Task
@@ -11,6 +10,16 @@ from econ_eval.models import Task
 
 def _load_tasks() -> list[Task]:
     return [Task.from_yaml(p) for p in sorted(config.TASKS_DIR.glob("*.yaml"))]
+
+
+def _parse_shard(spec: str) -> tuple[int, int]:
+    parts = spec.split("/")
+    if len(parts) != 2:
+        raise ValueError(f"invalid --shard {spec!r}: expected i/k")
+    i, k = int(parts[0]), int(parts[1])
+    if k < 1 or not (0 <= i < k):
+        raise ValueError(f"invalid --shard {spec!r}: require k >= 1 and 0 <= i < k")
+    return i, k
 
 
 def cmd_eval(args):
@@ -25,7 +34,7 @@ def cmd_eval(args):
     judge = config.build_judge() if any(t.grader["type"] == "judge" for t in tasks) else None
     suffix = f"-{'-'.join(sorted(only))}" if only else ""
     if args.shard:
-        i, k = (int(x) for x in args.shard.split("/"))
+        i, k = _parse_shard(args.shard)
         tasks = [t for j, t in enumerate(tasks) if j % k == i]
         suffix += f"-shard{i}of{k}"
     ts = config.RESULTS_DIR / f"transcripts-{args.date}{suffix}.jsonl"
@@ -55,7 +64,7 @@ def cmd_probe(args):
         try:
             c = a.run("Reply with the single word: ok")
             print(f"{name} ({a.model}): OK -> {c.text.strip()[:40]!r}")
-        except Exception as e:  # surface endpoint rejection (e.g. glm-5.2 not exposed)
+        except Exception as e:  # noqa: BLE001 - surface endpoint rejection per adapter
             print(f"{name} ({a.model}): FAIL -> {type(e).__name__}: {e}")
     return 0
 

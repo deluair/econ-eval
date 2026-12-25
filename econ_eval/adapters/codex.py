@@ -13,6 +13,10 @@ import json
 import subprocess
 import tempfile
 import time
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from econ_eval.models import Completion
 
 MODEL = "gpt-6-astra"
 RETRIES = 3
@@ -53,29 +57,38 @@ class CodexAdapter:
             self._workdir = tempfile.mkdtemp(prefix="econ-eval-codex-")
         return self._workdir
 
-    def run(self, prompt: str) -> "Completion":
+    def run(self, prompt: str) -> Completion:
         from econ_eval.models import Completion
 
         t0 = time.monotonic()
         err = ""
         for attempt in range(RETRIES):
-            proc = subprocess.run(
-                [self.cli, "exec", "--skip-git-repo-check", "--json", "-m", self.model,
-                 "-c", f"model_reasoning_effort={self.reasoning_effort}",
-                 "-C", self._cwd(), prompt],
-                capture_output=True, text=True, timeout=self.timeout_s,
-                cwd=self._cwd(), stdin=subprocess.DEVNULL,
-            )
-            text, usage = _parse(proc.stdout)
-            if proc.returncode == 0 and text:
-                return Completion(
-                    text=text,
-                    tokens_in=int(usage.get("input_tokens", 0)),
-                    tokens_out=int(usage.get("output_tokens", 0)),
-                    latency_s=time.monotonic() - t0,
-                    model=self.model,
-                    raw={"usage": usage},
+            try:
+                proc = subprocess.run(
+                    [self.cli, "exec", "--skip-git-repo-check", "--json", "-m", self.model,
+                     "-c", f"model_reasoning_effort={self.reasoning_effort}",
+                     "-C", self._cwd(), prompt],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    timeout=self.timeout_s,
+                    cwd=self._cwd(),
+                    stdin=subprocess.DEVNULL,
                 )
-            err = proc.stderr[-500:] or f"exit {proc.returncode}, no agent_message"
-            time.sleep(15 * (attempt + 1))
+            except subprocess.TimeoutExpired:
+                err = f"timed out after {self.timeout_s} s"
+            else:
+                text, usage = _parse(proc.stdout)
+                if proc.returncode == 0 and text:
+                    return Completion(
+                        text=text,
+                        tokens_in=int(usage.get("input_tokens", 0)),
+                        tokens_out=int(usage.get("output_tokens", 0)),
+                        latency_s=time.monotonic() - t0,
+                        model=self.model,
+                        raw={"usage": usage},
+                    )
+                err = proc.stderr[-500:] or f"exit {proc.returncode}, no agent_message"
+            if attempt < RETRIES - 1:
+                time.sleep(15 * (attempt + 1))
         raise RuntimeError(f"codex failed after {RETRIES} attempts: {err}")

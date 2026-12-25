@@ -1,8 +1,7 @@
 import sqlite3
-from pathlib import Path
 
-from econ_eval.runner import SCHEMA
 from econ_eval.report import build_report
+from econ_eval.runner import SCHEMA
 
 
 def _seed(db):

@@ -85,13 +85,13 @@ footer { margin-top: 48px; color: var(--ink-2); font-size: 14px; }
   <div class="wrap" id="tracksA"></div>
   <p>Coding and quantitative are saturated at this task count. The ranking comes from the writing and reasoning tracks; the two Bangla writing tasks and one Balassa RCA task carry most of the discrimination.</p>
 
-  <h2 id="b">Leaderboard B: 50 tasks, 7 models</h2>
-  <p>The 20 tasks above plus 30 daily-work tasks (bilateral shares, tariff-weighted averages, SRISK, Eisenberg-Noe clearing, CET1, term premium, HS normalisation, referee comments, an agent brief, an X post, a recruiter reply, a plain-Bangla explainer). Seven frontier-tier models, mostly through subscription CLIs; Meta Muse Wonder 1.0 (contributor lane and full model) added 2026-10-13, same tasks and judge.</p>
+  <h2 id="b">Leaderboard B: 50 tasks, <span id="b-count"></span> models</h2>
+  <p>The 20 tasks above plus 30 daily-work tasks (bilateral shares, tariff-weighted averages, SRISK, Eisenberg-Noe clearing, CET1, term premium, HS normalisation, referee comments, an agent brief, an X post, a recruiter reply, a plain-Bangla explainer). Frontier-tier models, mostly through subscription CLIs: five on 2026-09-15, Meta Muse Wonder 1.0 (contributor and full lanes) on 2026-10-13, and Google Gemini 4 Argon on 2026-10-15, same tasks and judge.</p>
   <div class="note"><b>Read with three caveats, all visible in the dataset's <code>scores.csv</code>.</b>
     <ol>
       <li><b>Mixed judges.</b> The judge for this run was GPT-6 Astra, itself a contestant. DeepSeek V4.1 Flash and Muse Spark keep their Opus-5-judged rows from Leaderboard A on the 20 original tasks, so their judged scores mix two judges.</li>
       <li><b>Incomplete Fable row.</b> Claude Fable 5.1 covers <span id="fable-tasks"></span> of 50 tasks; the run hit the CLI credit wall. Its sign test uses only the tasks it completed.</li>
-      <li><b>No price for two models.</b> GPT-6 Astra and Gemini 3.8 Flash are served only through subscriptions, so no cost is shown for them.</li>
+      <li><b>No price for <span id="b-sub-count"></span> models.</b> Subscription-only CLI models have no verified public API list price, so no cost is shown for them.</li>
     </ol>
   </div>
   <div class="card"><p class="title">Score with 95% confidence interval</p><p class="sub">Mean over tasks completed of each task's mean over 5 samples. Hover for the head-to-head against GPT-6 Astra.</p><div id="dotB"></div></div>
@@ -130,7 +130,8 @@ function svgEl(tag, attrs, text) {
 function verdictText(r, anchor) {
   if (r.verdict_vs_anchor === "reference") return "reference model";
   const v = { tied: "no significant difference vs", beats: "beats", loses: "loses to" }[r.verdict_vs_anchor];
-  return `${v} ${anchor} (sign test p = ${r.sign_test_p_vs_anchor.toFixed(3)})`;
+  const holm = r.sign_test_p_holm != null ? `, Holm p = ${r.sign_test_p_holm.toFixed(3)}` : "";
+  return `${v} ${anchor} (sign test p = ${r.sign_test_p_vs_anchor.toFixed(3)}${holm})`;
 }
 function costText(r) {
   if (r.cost_basis.startsWith("subscription")) return "subscription, no API price";
@@ -245,6 +246,8 @@ $("#link-github").href = DATA.github;
 $("#gen").textContent = DATA.generated;
 $("#commit").textContent = DATA.commit;
 $("#fable-tasks").textContent = (B.overall.find(r => r.model === "claude-fable-5-1") || { tasks: "?" }).tasks;
+$("#b-count").textContent = B.overall.length;
+$("#b-sub-count").textContent = B.overall.filter(r => r.cost_basis.startsWith("subscription")).length;
 dotPlot($("#dotA"), A.overall, "Opus 4.8");
 scatter($("#scatterA"), A.overall);
 table($("#tableA"), A.overall, "Opus 4.8");

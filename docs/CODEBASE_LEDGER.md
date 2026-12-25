@@ -104,6 +104,43 @@ any audit; write findings back here, dated.
 
 ## Resolved (dated)
 
+- 2026-12-25: Quantitative, statistical, and data-integrity audit + local-CI gate:
+  1. **Negative-reference relative-error sign bug (`numeric.py`, `artifact.py`)**:
+     both graders computed `abs(got - ref) / ref` instead of `abs(got - ref) / abs(ref)`.
+     When `ref < 0` (`quant-trade-balance`, `quant-growth-year`, `quant-bilateral-india`,
+     `reason-terms-of-trade`), `rel` was negative and `rel <= tol` passed ANY finite number.
+     Fixed via shared `numeric.relative_error(got, ref)`. Full audit of all 170 historical
+     negative-reference rows in `results/scores.sqlite` confirmed 0 historical pass/fail
+     verdict flips (max true relative error across all 170 rows was `0.000792` vs `0.01`
+     tolerance). Also hardened `extract_number` for Unicode minus (`\u2212`), signed
+     currency (`-$...`), leading decimals (`-.5`), and explicit `ANSWER:` priority.
+  2. **IEEE-754 summation-order phantom tie (`stats.py`)**: `sign_test` and
+     `paired_winrate` used strict `a > b` on raw `np.mean` without tie tolerance. On
+     `review-agent-brief`, `muse-spark-1.3-contributor` (`[0.8, 0.8, 0.6, 0.8, 0.8]`)
+     and `gpt-6-astra` (`[0.8, 0.8, 0.8, 0.6, 0.8]`) share the exact mathematical mean
+     `0.76` yet differed by `1.11e-16` in float64, turning an exact tie into a phantom
+     loss that pushed Muse Spark 1.3 vs GPT-6 Astra on Leaderboard B from `2W/9L/39T`
+     (`p = 0.0654`, tied) to `2W/10L/38T` (`p = 0.0386`, reported as "loses"). Fixed
+     with compensated summation (`math.fsum`) + `TIE_TOL = 1e-12`, plus equal-length
+     guards against silent numpy broadcasting. Added `paired_diff_ci`, exact
+     `wilcoxon_signed_rank` (doubled-midrank DP for `n <= 50`), `holm_bonferroni`,
+     `benjamini_hochberg`, `cohens_kappa`, and `task_discrimination`.
+  3. **Grader, harness & export fixes**: `judge._parse_json` replaced greedy `\{.*\}`
+     with `JSONDecoder.raw_decode`; `judge._parse_verdict` fixed `startswith("A"/"B")`
+     false matches on `"Answer B"` / `"Both"`; `code_exec._extract_code` prefers
+     `python`-tagged fences over unlabeled output fences; `artifact` and `agent_loop`
+     clean up temporary scripts and run `sys.executable`; `OpusAdapter` catches exit-0
+     `is_error` envelopes and `TimeoutExpired`; `runner.py` flushes transcripts per
+     sample; `report.py` includes `agent` consistently in `TRACKS`, handles
+     subscription-only plots cleanly, and prints Holm/Wilcoxon/paired-CI diagnostics;
+     `scripts/export_hf.py` added `gemini-4-argon-high` (fixing a live `SystemExit`
+     crash on `scores.sqlite`) and synced dynamic model counts in `hf_space_template.html`.
+  4. **Hygiene & local CI (`scripts/verify.sh`)**: generalized the example path in
+     `tasks/review-systemd-timer.yaml` and `scripts/gen_tasks_2026_09_15.py` to
+     `/usr/local/bin/weekly-ledger.sh` (rubric unchanged); added executable
+     `scripts/verify.sh` (`make verify`) enforcing hygiene, `ruff check`, `pytest`
+     (126 unit & mathematical-invariant tests), and live offline `export_hf.py` checks.
+
 - 2026-10-15: Muse Wonder 1.0 added to Leaderboard B (run 2026-10-13, 2 samples
   per task, Astra judge, all 38 judge rows per model stamped `astra-judge`).
   Contributor 0.978 [0.951, 0.998], full 0.977 [0.947, 1.000]; both tie Astra
@@ -200,9 +237,8 @@ any audit; write findings back here, dated.
   They are ungraded, never final: check every judge row carries the prefix
   before reporting (the 2026-10-13 regrade hit the ChatGPT plan usage limit
   after 28 of 38 rows per model and had to wait for the reset).
-- The runner buffers transcript writes until the process exits, so a task's
-  transcript file is empty while its 5 samples run; read the Muse session
-  store (or the DB) for in-flight inspection.
+- Transcript writes are flushed after every graded sample (fixed 2026-12-25;
+  previously buffered until process exit).
 - Parallel runs of ONE model: give each worker its own `--date` suffix so the
   per-worker transcript files never interleave, then concatenate them (done
   2026-09-10, 5 workers x 4 tasks, 17 min wall clock for 100 completions).

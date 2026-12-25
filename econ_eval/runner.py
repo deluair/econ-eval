@@ -8,8 +8,9 @@ import tempfile
 import time
 from pathlib import Path
 
-from econ_eval.graders import numeric, exact, code_exec, judge as judge_mod
 from econ_eval.graders import artifact as artifact_mod
+from econ_eval.graders import code_exec, exact, numeric
+from econ_eval.graders import judge as judge_mod
 from econ_eval.models import Grade, Task
 
 SCHEMA = """
@@ -78,40 +79,43 @@ def run(tasks: list[Task], models: dict, judge, n: int,
     con = _connect(db_path)
     transcripts_path.parent.mkdir(parents=True, exist_ok=True)
     made = 0
-    with open(transcripts_path, "a") as tf:
-        for task in tasks:
-            k = min(n, task.samples)
-            for mname, adapter in models.items():
-                for idx in range(k):
-                    if _cached(con, task.id, adapter.model, idx):
-                        continue
-                    if task.track == "agent":
-                        from econ_eval.agent_loop import run_agent
+    try:
+        with open(transcripts_path, "a", encoding="utf-8") as tf:
+            for task in tasks:
+                k = min(n, task.samples)
+                for adapter in models.values():
+                    for idx in range(k):
+                        if _cached(con, task.id, adapter.model, idx):
+                            continue
+                        if task.track == "agent":
+                            from econ_eval.agent_loop import run_agent
 
-                        with tempfile.TemporaryDirectory(prefix=f"agent-{task.id}-") as wd:
-                            _seed_workdir(task, Path(wd))
-                            comp = run_agent(
-                                adapter, task.prompt, wd,
-                                max_steps=int(task.grader.get("max_steps", 12)),
-                            )
-                            g = grade_sample(task, comp.text, judge, workdir=wd)
-                    else:
-                        comp = adapter.run(task.prompt)
-                        g = grade_sample(task, comp.text, judge)
-                    con.execute(
-                        "INSERT OR REPLACE INTO scores VALUES (?,?,?,?,?,?,?,?,?,?)",
-                        (task.id, task.track, adapter.model, idx, g.score,
-                         int(g.passed), comp.tokens_in, comp.tokens_out,
-                         comp.latency_s, g.detail),
-                    )
-                    con.commit()
-                    tf.write(json.dumps({
-                        "ts": time.time(), "task_id": task.id, "track": task.track,
-                        "model": adapter.model, "idx": idx, "prompt": task.prompt,
-                        "completion": comp.text, "score": g.score, "passed": g.passed,
-                        "detail": g.detail, "trace": comp.raw.get("trace"),
-                    }) + "\n")
-                    made += 1
-    con.close()
+                            with tempfile.TemporaryDirectory(prefix=f"agent-{task.id}-") as wd:
+                                _seed_workdir(task, Path(wd))
+                                comp = run_agent(
+                                    adapter, task.prompt, wd,
+                                    max_steps=int(task.grader.get("max_steps", 12)),
+                                )
+                                g = grade_sample(task, comp.text, judge, workdir=wd)
+                        else:
+                            comp = adapter.run(task.prompt)
+                            g = grade_sample(task, comp.text, judge)
+                        con.execute(
+                            "INSERT OR REPLACE INTO scores VALUES (?,?,?,?,?,?,?,?,?,?)",
+                            (task.id, task.track, adapter.model, idx, g.score,
+                             int(g.passed), comp.tokens_in, comp.tokens_out,
+                             comp.latency_s, g.detail),
+                        )
+                        con.commit()
+                        tf.write(json.dumps({
+                            "ts": time.time(), "task_id": task.id, "track": task.track,
+                            "model": adapter.model, "idx": idx, "prompt": task.prompt,
+                            "completion": comp.text, "score": g.score, "passed": g.passed,
+                            "detail": g.detail, "trace": comp.raw.get("trace"),
+                        }, ensure_ascii=False) + "\n")
+                        tf.flush()
+                        made += 1
+    finally:
+        con.close()
     print(f"made {made} new model calls")
     return made

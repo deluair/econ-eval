@@ -35,17 +35,19 @@ def main(argv: list[str]) -> int:
 
     texts: dict[tuple[str, str, int], str] = {}
     for path in argv:
-        for line in open(path):
-            r = json.loads(line)
-            if r["task_id"] in judge_ids:
-                texts[(r["task_id"], r["model"], r["idx"])] = r["completion"]
+        with open(path, encoding="utf-8") as fh:
+            for line in fh:
+                r = json.loads(line)
+                if r["task_id"] in judge_ids:
+                    texts[(r["task_id"], r["model"], r["idx"])] = r["completion"]
 
     con = sqlite3.connect(config.DB_PATH)
     con.execute("PRAGMA busy_timeout=60000")
+    placeholders = ",".join("?" * len(judge_ids))
     rows = con.execute(
-        "SELECT task_id, model, idx FROM scores WHERE task_id IN (%s) "
-        "AND (detail IS NULL OR detail NOT LIKE ?)"
-        % ",".join("?" * len(judge_ids)), (*sorted(judge_ids), DONE_PREFIX + "%")
+        f"SELECT task_id, model, idx FROM scores WHERE task_id IN ({placeholders}) "
+        "AND (detail IS NULL OR detail NOT LIKE ?)",
+        (*sorted(judge_ids), DONE_PREFIX + "%"),
     ).fetchall()
 
     todo = [(t, m, i) for t, m, i in rows if (t, m, i) in texts]
@@ -58,7 +60,7 @@ def main(argv: list[str]) -> int:
     j = config.build_judge()
 
     def regrade(key):
-        t, m, i = key
+        t, _m, _i = key
         g = judge_mod.rubric_score(j, tasks[t], texts[key])
         return key, g
 

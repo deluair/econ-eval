@@ -3,6 +3,10 @@ from __future__ import annotations
 
 import os
 import time
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from econ_eval.models import Completion
 
 MAX_TOKENS = 4096
 
@@ -26,7 +30,7 @@ class ZAIAdapter:
             raise RuntimeError(f"{self.key_env} is not set")
         return Anthropic(base_url=self.base_url, api_key=key)
 
-    def run(self, prompt: str) -> "Completion":
+    def run(self, prompt: str) -> Completion:
         from econ_eval.models import Completion
 
         client = self._client()

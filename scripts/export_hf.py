@@ -29,7 +29,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from econ_eval import stats
-from econ_eval.config import PRICES
+from econ_eval.config import PRICES, SUBSCRIPTION_MODELS
 from econ_eval.models import Task
 from econ_eval.report import TRACKS, _by_task
 
@@ -38,8 +38,8 @@ DB = ROOT / "results" / "scores.sqlite"
 
 # The two runs on record. A: 20 original tasks, 12 models, one judge (Opus 5).
 # B: 50 tasks, the five 2026-09-15 contestants plus the two Muse Wonder 1.0
-# lanes added 2026-10-13, judge GPT-6 Astra for every row that was not already
-# cached from the Opus-5-judged 2026-09-10 run.
+# lanes (2026-10-13) and Gemini 4 Argon (2026-10-15), judge GPT-6 Astra for
+# every row that was not already cached from the Opus-5-judged 2026-09-10 run.
 RUN_A_MODELS = [
     "deepseek-flash", "claude-opus-4-8", "moonshotai/kimi-k3",
     "muse-spark-1.3-contributor", "google/gemini-3.6-flash", "openai/gpt-5.6-luna",
@@ -49,10 +49,10 @@ RUN_A_MODELS = [
 RUN_B_MODELS = [
     "gpt-6-astra", "gemini-3.8-flash-high", "muse-spark-1.3-contributor",
     "deepseek-flash", "claude-fable-5-1",
-    "muse-wonder-1.0", "muse-wonder-1.0-contributor",
+    "muse-wonder-1.0", "muse-wonder-1.0-contributor", "gemini-4-argon-high",
 ]
 RUN_A_DATE = "2026-09-10"
-RUN_B_DATE = "2026-09-15"
+RUN_B_DATE = "2026-10-15"
 OPUS5_PREFIX = "opus5-judge "
 HF_DATASET = "deluair/econ-eval"
 HF_SPACE = "deluair/econ-eval"
@@ -77,9 +77,9 @@ LABEL = {
     "claude-fable-5-1": "Claude Fable 5.1",
     "muse-wonder-1.0": "Meta Muse Wonder 1.0",
     "muse-wonder-1.0-contributor": "Meta Muse Wonder 1.0 (contributor)",
+    "gemini-4-argon-high": "Gemini 4 Argon (high)",
 }
-SUBSCRIPTION_ONLY = {"gpt-6-astra", "gemini-3.8-flash-high",
-                     "muse-wonder-1.0", "muse-wonder-1.0-contributor"}
+SUBSCRIPTION_ONLY = SUBSCRIPTION_MODELS
 
 
 # ----------------------------------------------------------------- tasks
@@ -176,25 +176,45 @@ def leaderboard(models: list[str], anchor: str, task_ids: set[str]) -> tuple[lis
         pt, lo, hi = stats.bootstrap_ci(all_tasks, iters=5000, seed=0)
         overall[m] = (pt, lo, hi, len(all_tasks), sum(len(t) for t in all_tasks))
     ranked = sorted(models, key=lambda m: overall[m][0], reverse=True)
+    # Pre-compute paired tests against anchor so Holm-Bonferroni FWER adjustment
+    # runs across the exact family of challenger comparisons on this board.
+    paired_stats: dict[str, dict] = {}
+    challengers = [m for m in ranked if m != anchor]
+    for m in challengers:
+        a_t, b_t = [], []
+        for tr in TRACKS:
+            for tid in sorted(set(scores[m].get(tr, {})) & set(scores[anchor].get(tr, {}))):
+                a_t.append(scores[m][tr][tid])
+                b_t.append(scores[anchor][tr][tid])
+        wins, losses, ties = stats.paired_counts(a_t, b_t)
+        rate, _ = stats.paired_winrate(a_t, b_t)
+        p_sign = stats.sign_test(a_t, b_t)
+        p_wilc = stats.wilcoxon_signed_rank(a_t, b_t)
+        d_pt, d_lo, d_hi = stats.paired_diff_ci(a_t, b_t, iters=5000, seed=0)
+        paired_stats[m] = {
+            "wins": wins, "losses": losses, "ties": ties, "rate": rate,
+            "p_sign": p_sign, "p_wilc": p_wilc,
+            "delta": d_pt, "d_lo": d_lo, "d_hi": d_hi,
+        }
+    holm_sign = stats.holm_bonferroni([paired_stats[m]["p_sign"] for m in challengers])
+    holm_wilc = stats.holm_bonferroni([paired_stats[m]["p_wilc"] for m in challengers])
+    for m, hs, hw in zip(challengers, holm_sign, holm_wilc):
+        paired_stats[m]["p_sign_holm"] = hs
+        paired_stats[m]["p_wilc_holm"] = hw
+
     table = []
     for rank, m in enumerate(ranked, 1):
         pt, lo, hi, ntask, nrow = overall[m]
         cpc = cost[m] / correct[m] if correct[m] else 0.0
         if m == anchor:
-            p, rate, verdict = None, None, "reference"
+            ps = None
+            verdict = "reference"
         else:
-            a_t, b_t = [], []
-            for tr in TRACKS:
-                for tid in scores[m].get(tr, {}):
-                    if tid in scores[anchor].get(tr, {}):
-                        a_t.append(scores[m][tr][tid])
-                        b_t.append(scores[anchor][tr][tid])
-            rate, _ = stats.paired_winrate(a_t, b_t)
-            p = stats.sign_test(a_t, b_t)
-            if p >= 0.05:
+            ps = paired_stats[m]
+            if ps["p_sign"] >= 0.05:
                 verdict = "tied"
             else:
-                verdict = "beats" if rate > 0.5 else "loses"
+                verdict = "beats" if ps["rate"] > 0.5 else "loses"
         table.append({
             "rank": rank, "model": m, "label": LABEL[m],
             "score": round(pt, 3), "ci_low": round(lo, 3), "ci_high": round(hi, 3),
@@ -203,7 +223,16 @@ def leaderboard(models: list[str], anchor: str, task_ids: set[str]) -> tuple[lis
             "cost_per_correct_usd": round(cpc, 6),
             "cost_basis": ("subscription, no API price" if m in SUBSCRIPTION_ONLY
                            else "API list price x measured tokens"),
-            "sign_test_p_vs_anchor": None if p is None else round(p, 4),
+            "paired_delta": None if ps is None else round(ps["delta"], 4),
+            "paired_ci_low": None if ps is None else round(ps["d_lo"], 4),
+            "paired_ci_high": None if ps is None else round(ps["d_hi"], 4),
+            "wins": None if ps is None else ps["wins"],
+            "losses": None if ps is None else ps["losses"],
+            "ties": None if ps is None else ps["ties"],
+            "sign_test_p_vs_anchor": None if ps is None else round(ps["p_sign"], 4),
+            "sign_test_p_holm": None if ps is None else round(ps["p_sign_holm"], 4),
+            "wilcoxon_p_vs_anchor": None if ps is None else round(ps["p_wilc"], 4),
+            "wilcoxon_p_holm": None if ps is None else round(ps["p_wilc_holm"], 4),
             "verdict_vs_anchor": verdict,
         })
     tracks = []
@@ -303,6 +332,7 @@ def dataset_card(ctx: dict) -> str:
     tracks_a = [tr for tr in TRACKS if any(t[tr] is not None for t in ctx["TA"])]
     tracks_b = [tr for tr in TRACKS if any(t[tr] is not None for t in ctx["TB"])]
     fable = next(r for r in B if r["model"] == "claude-fable-5-1")
+    n_sub_b = sum(1 for r in B if r["model"] in SUBSCRIPTION_ONLY)
     return f"""---
 license: cc-by-4.0
 language:
@@ -360,8 +390,8 @@ Harness, tasks and raw results: [{GITHUB}]({GITHUB}).
 | `scores.csv` | {n_scores:,} | one row per graded completion: task, track, model, sample index, score in [0, 1], pass flag, tokens, latency, grader detail, which judge graded it, which task set it belongs to |
 | `tasks.jsonl` | {n_tasks} | the task prompts with grader type, reference value, tolerance, rubric, provenance, and the seed files for agent tasks |
 | `transcripts.jsonl` | {n_tx:,} | prompt and full model completion for every completion whose transcript survived (see coverage below) |
-| `leaderboard_20task.csv`, `tracks_20task.csv` | 12 | the 20-task, single-judge leaderboard and its per-track scores |
-| `leaderboard_50task.csv`, `tracks_50task.csv` | 5 | the 50-task run and its per-track scores |
+| `leaderboard_20task.csv`, `tracks_20task.csv` | {len(A)} | the 20-task, single-judge leaderboard and its per-track scores |
+| `leaderboard_50task.csv`, `tracks_50task.csv` | {len(B)} | the 50-task run and its per-track scores |
 | `plot-{RUN_A_DATE}.png`, `plot-{RUN_B_DATE}.png` | | quality against cost per correct answer, one per run |
 
 ## Leaderboard A: 20 tasks, 12 models, one judge
@@ -396,15 +426,16 @@ token counts include the whole harness context, so their cost column is
 inflated relative to the raw-API models. The GitHub README reports a corrected
 Opus figure; the conclusion does not change.
 
-## Leaderboard B: 50 tasks, 7 models ({RUN_B_DATE}, Muse Wonder added 2026-10-13)
+## Leaderboard B: 50 tasks, {len(B)} models (2026-09-15; Wonder 2026-10-13; Argon 2026-10-15)
 
 The 20 tasks above plus 30 "daily work" tasks (bilateral trade shares, RMG
 share change, tariff-weighted averages, SRISK, Eisenberg-Noe clearing, CET1,
 term premium, HS-code normalisation, referee comments, an agent brief, an
-X post, a recruiter reply, plain-Bangla remittance explainer, and more), five
-samples each. Seven models, all frontier-tier, mostly through subscription CLIs.
-Meta Muse Wonder 1.0 was added on 2026-10-13 on both Muse Code lanes: the
-contributor lane and the full model. Same tasks, same Astra judge.
+X post, a recruiter reply, plain-Bangla remittance explainer, and more).
+{len(B)} frontier-tier models, mostly through subscription CLIs: five on
+2026-09-15 (5 samples/task), Meta Muse Wonder 1.0 on 2026-10-13 (both lanes,
+2 samples/task), and Google Gemini 4 Argon on 2026-10-15 (1 sample/task).
+Same 50 tasks, same Astra judge.
 
 {overall_md(B, "GPT-6 Astra")}
 
@@ -422,9 +453,9 @@ Per track:
 2. **Incomplete Fable row.** Claude Fable 5.1 covers {fable['tasks']} of 50 tasks
    ({fable['completions']} completions); the run hit the CLI credit wall. Its
    sign test uses only the tasks it completed.
-3. **No price for four models.** GPT-6 Astra, Gemini 3.8 Flash and both Muse
-   Wonder lanes are served only through subscriptions, so their cost is
-   shown as "subscription", not zero.
+3. **No price for {n_sub_b} models.** GPT-6 Astra, Gemini 3.8 Flash, both Muse
+   Wonder lanes, and Gemini 4 Argon are served only through subscriptions, so
+   their cost is shown as "subscription", not zero.
 
 This table scores the 50 shared tasks only. The four agent-track pilot tasks
 in `tasks.jsonl` were run by two models on one task and are excluded here;
@@ -434,7 +465,7 @@ DeepSeek at 0.961 rather than 0.960.
 ## Transcript coverage
 
 `transcripts.jsonl` holds {n_tx:,} of the {n_scores:,} graded completions: all
-seven Leaderboard B models plus the June 2026 Opus 4.8 and GLM 5.2 runs. The
+{len(B)} Leaderboard B models plus the June 2026 Opus 4.8 and GLM 5.2 runs. The
 2026-08-01 OpenRouter fleet (eight models) was run on a machine whose
 transcripts were never backed up, so only their scores survive. The `score`,
 `passed` and `detail` fields are copied from `scores.csv` at export time, so
@@ -445,13 +476,17 @@ carry it as `trace_json`.
 ## Method, briefly
 
 - **Graders.** `numeric`: parse the `ANSWER:` line, compare to the reference
-  within a per-task relative tolerance (0.5 percent for RCA). `code_exec`: run
-  the returned code in a sandbox against assertions. `judge`: a rubric of 4 to
-  5 points scored 0 or 1 each, blind to model identity, absolute not
-  comparative. `artifact`: numeric-on-file for the agent pilot.
-- **Statistics.** Percentile bootstrap over tasks then samples, 5,000
-  iterations, seed 0. Head-to-head: exact two-sided binomial sign test on
-  per-task means, ties dropped. Pure numpy.
+  within a per-task relative tolerance using `abs(got - ref) / abs(ref)`
+  (0.5 percent for RCA). `code_exec`: run the returned code in a sandbox
+  against assertions. `judge`: a rubric of 4 to 5 points scored 0 or 1 each,
+  blind to model identity, absolute not comparative. `artifact`:
+  numeric-on-file and assertions-on-file for the agent pilot.
+- **Statistics.** Hierarchical percentile bootstrap over tasks then samples
+  (5,000 iterations, seed 0). Head-to-head: exact two-sided binomial sign test
+  and exact Wilcoxon signed-rank test on compensated per-task mean differences
+  (tie tolerance `1e-12`), paired hierarchical bootstrap 95% CI on mean
+  difference, and Holm-Bonferroni FWER adjustment across simultaneous
+  challenger comparisons. Pure numpy.
 - **References.** BACI 2013, 2022, 2023 (CEPII, Etalab 2.0 licence; Gaulier
   and Zignago 2010) and WTO applied MFN lines via the TradeWeave parquet tree;
   NY Fed ACM term-structure series; Brownlees-Engle SRISK, Eisenberg-Noe,

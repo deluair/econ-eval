@@ -48,6 +48,15 @@ PRICES = {
     "meta-llama/llama-4-maverick": {"in": 0.2, "out": 0.8},
 }
 
+# Subscription-only models with no verified public API token list price.
+SUBSCRIPTION_MODELS = frozenset({
+    "gpt-6-astra",
+    "gemini-3.8-flash-high",
+    "muse-wonder-1.0",
+    "muse-wonder-1.0-contributor",
+    "gemini-4-argon-high",
+})
+
 # Cheap-model fleet served through one OpenRouter endpoint.
 OPENROUTER_MODELS = {
     "gemini-flash": "google/gemini-3.6-flash",
@@ -62,12 +71,12 @@ OPENROUTER_MODELS = {
 
 
 def build_models(only: set[str] | None = None):
-    from econ_eval.adapters.opus import OpusAdapter
-    from econ_eval.adapters.glm import GLMAdapter, DeepSeekFlashAdapter
-    from econ_eval.adapters.openrouter import OpenRouterAdapter
-    from econ_eval.adapters.muse import MuseAdapter
     from econ_eval.adapters.agy import AgyAdapter
     from econ_eval.adapters.codex import CodexAdapter
+    from econ_eval.adapters.glm import DeepSeekFlashAdapter, GLMAdapter
+    from econ_eval.adapters.muse import MuseAdapter
+    from econ_eval.adapters.openrouter import OpenRouterAdapter
+    from econ_eval.adapters.opus import OpusAdapter
 
     models = {"opus": OpusAdapter(), "glm": GLMAdapter(), "deepseek-flash": DeepSeekFlashAdapter(),
               "muse": MuseAdapter(),

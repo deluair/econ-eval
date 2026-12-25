@@ -2,7 +2,7 @@ import textwrap
 
 import pytest
 
-from econ_eval.models import Task, Grade, Completion
+from econ_eval.models import Completion, Grade, Task
 
 
 def write_task(tmp_path, body):

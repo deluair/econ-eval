@@ -1,25 +1,39 @@
 """Code-execution grader: run model code + task assertions in a subprocess."""
 from __future__ import annotations
 
+import re
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
 from econ_eval.models import Grade, Task
 
+_INFO_TAG = re.compile(r"^[A-Za-z0-9_+-]*$")
+_PYTHON_TAGS = {"python", "python3", "py"}
+
 
 def _extract_code(text: str) -> str:
+    """Extract Python code from fenced markdown blocks, preferring python-tagged fences."""
     if "```" in text:
         parts = text.split("```")
-        # take the largest fenced block, stripping an optional language tag
-        blocks = []
+        py_blocks: list[str] = []
+        all_blocks: list[str] = []
         for i in range(1, len(parts), 2):
-            b = parts[i]
-            if "\n" in b:
-                b = b.split("\n", 1)[1]
-            blocks.append(b)
-        if blocks:
-            return max(blocks, key=len)
+            raw = parts[i]
+            tag = ""
+            body = raw
+            if "\n" in raw:
+                first, rest = raw.split("\n", 1)
+                if _INFO_TAG.fullmatch(first.strip()):
+                    tag = first.strip().lower()
+                    body = rest
+            all_blocks.append(body)
+            if tag in _PYTHON_TAGS:
+                py_blocks.append(body)
+        candidates = py_blocks or all_blocks
+        if candidates:
+            return max(candidates, key=len)
     return text
 
 
@@ -30,11 +44,15 @@ def grade(task: Task, text: str) -> Grade:
     script = code + "\n\n# --- task assertions ---\n" + assertions + "\n"
     with tempfile.TemporaryDirectory() as d:
         p = Path(d) / "candidate.py"
-        p.write_text(script)
+        p.write_text(script, encoding="utf-8")
         try:
             proc = subprocess.run(
-                ["uv", "run", "python", str(p)],
-                capture_output=True, text=True, timeout=timeout_s, cwd=d,
+                [sys.executable, str(p)],
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=timeout_s,
+                cwd=d,
             )
         except subprocess.TimeoutExpired:
             return Grade(0.0, False, "timeout")

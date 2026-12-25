@@ -291,7 +291,7 @@ block of shell commands that must pass.""",
          source="owner's dcode loop brief format (docs/briefs with an acceptance block); rubric author-defined, 2026-09-15"),
     dict(id="review-systemd-timer", track="review", prompt="""
 Write a systemd user timer and service pair that runs
-/home/dulal/dotfiles/bin/weekly-ledger.sh every Monday at 21:30 New York
+/usr/local/bin/weekly-ledger.sh every Monday at 21:30 New York
 time, catching up a missed run after the machine was off. Give both unit
 files and the commands to install and enable them. Under 200 words.""",
          grader=dict(type="judge", rubric=[
