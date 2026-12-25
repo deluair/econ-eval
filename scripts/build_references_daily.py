@@ -10,8 +10,8 @@ import os
 
 import duckdb
 
-P = os.path.expanduser("~/tradeweave/data/parquet")
-F = os.path.expanduser("~/finobservatory/data/parquet")
+P = os.path.expanduser(os.environ.get("TRADEWEAVE_PARQUET", "~/tradeweave/data/parquet"))
+F = os.path.expanduser(os.environ.get("FINOBSERVATORY_PARQUET", "~/finobservatory/data/parquet"))
 TOTALS = f"{P}/country_year_totals.parquet"
 CYP = f"{P}/country_year_product/**/*.parquet"
 BIL = f"{P}/bilateral_product/**/*.parquet"

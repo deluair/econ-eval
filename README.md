@@ -249,9 +249,10 @@ Bangla tasks:
 Nemotron does emit Bangla script, so this is not a refusal or an
 encoding failure. It emits *worse* Bangla: 71% Bangla characters against a
 consistent 85% for everyone else, the rest being transliterated English where a
-Bangla term exists, which the rubric explicitly penalises. Its five samples
-score 0.4, 0.2, 0.4, 0.4, 0.6, so the weakness is consistent rather than noise.
-For Bangla-language policy work, the cheap tier is not interchangeable and the
+Bangla term exists, which the rubric explicitly penalises. On `write-bangla-formal`
+its five samples score 0.4, 0.2, 0.4, 0.4, 0.6 (and 0.25, 0.25, 0.5, 0.5, 0.5 on
+`write-oped-bangla`, mean 0.400 on both), so the weakness is consistent rather than
+noise. For Bangla-language policy work, the cheap tier is not interchangeable and the
 English scores will not warn you.
 
 ### 2. A confident order-of-magnitude error
@@ -335,10 +336,12 @@ hidden thinking, which the DeepSeek endpoint bills as output.
 
 Prices are USD per 1M tokens, read from the OpenRouter catalog API on
 2026-07-31 and stored in `econ_eval/config.py`. Fable 5.1 is the Anthropic
-API list price (2026-06-24 model table). GPT-6 Astra and Gemini 3.8 Flash have
-no API price: both are served only through subscriptions, so their cost column
-is zero and their token counts include their CLI harness context (about 25k and
-13k input tokens per call). Two notes on selection:
+API list price (2026-06-24 model table). GPT-6 Astra, Gemini 3.8 Flash, both
+Muse Wonder lanes, and Gemini 4 Argon have no verified public API price: all
+are served through subscriptions, so their cost is reported as `subscription`
+rather than zero, and their token counts include CLI harness context (for
+GPT-6 Astra and Gemini 3.8 Flash on non-agent tasks: medians ~25.6k and ~24.6k
+input tokens per call; means ~45.8k and ~24.9k). Two notes on selection:
 `kimi-k3` at $3.00/$15.00 is not a cheap model and is included only because it
 was requested by name, and `llama-4-maverick` is the newest Meta model in the
 catalog, since there is no Llama 5.
@@ -494,9 +497,10 @@ Leaderboard B) as the latter.
   Studies; Eisenberg & Noe (2001), *Systemic Risk in Financial Systems*,
   Management Science; Adrian, Crump & Moench (2013), *Pricing the Term
   Structure with Linear Regressions*, Journal of Financial Economics (NY Fed
-  ACM series); Basel Committee on Banking Supervision (Basel III CET1); Federal
-  Reserve **SR 26-2** (model risk management and independent validation
-  standards).
+  ACM series); Basel Committee on Banking Supervision (Basel III CET1); Board of
+  Governors of the Federal Reserve System, OCC & FDIC (2026), **SR 26-2**:
+  *Revised Guidance on Model Risk Management* (issued April 17, 2026;
+  superseding SR 11-7 and SR 21-8).
 - **Statistical inference**: Wilcoxon (1945), *Individual Comparisons by
   Ranking Methods*, Biometrics Bulletin; Holm (1979), *A Simple Sequentially
   Rejective Multiple Test Procedure*, Scandinavian Journal of Statistics;
@@ -522,7 +526,7 @@ make probe    # confirm every contestant and the judge are reachable
 make dry      # print task and call counts, no model calls
 make eval     # all tasks x all models x N=5, graded and cached
 make report   # results/report-<date>.md plus the quality-vs-cost plot
-make test     # 126 unit & mathematical-invariant tests, no live calls
+make test     # 128 unit & mathematical-invariant tests, no live calls
 make verify   # full local-CI gate: hygiene, ruff, pytest, offline HF export check
 bash scripts/verify.sh
 

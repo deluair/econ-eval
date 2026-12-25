@@ -23,12 +23,28 @@ from econ_eval.models import Task
 
 WORKERS = int(os.environ.get("REGRADE_WORKERS", "16"))
 # Rows already carrying this marker are skipped, which makes the pass
-# resumable. Changing judges means changing this string, so every row is
-# regraded and no two judges ever share a scoreboard.
+# resumable. Changing judges changes the marker, so every row is regraded and
+# no two judges ever share a scoreboard.
 DONE_PREFIX = "astra-judge"
+_JUDGE_PREFIXES = {
+    "claude-opus-5": "opus5-judge",
+    "gpt-6-astra": "astra-judge",
+}
+
+
+def _resolve_done_prefix(judge_model: str) -> str:
+    if judge_model == "deferred":
+        raise ValueError("cannot regrade with JUDGE=defer; set JUDGE=astra or JUDGE=opus")
+    override = os.environ.get("DONE_PREFIX")
+    if override:
+        return override
+    return _JUDGE_PREFIXES.get(judge_model, f"{judge_model}-judge")
 
 
 def main(argv: list[str]) -> int:
+    j = config.build_judge()
+    done_prefix = _resolve_done_prefix(j.model)
+
     tasks = {t.id: t for p in sorted(config.TASKS_DIR.glob("*.yaml"))
              for t in [Task.from_yaml(p)]}
     judge_ids = {tid for tid, t in tasks.items() if t.grader["type"] == "judge"}
@@ -47,17 +63,15 @@ def main(argv: list[str]) -> int:
     rows = con.execute(
         f"SELECT task_id, model, idx FROM scores WHERE task_id IN ({placeholders}) "
         "AND (detail IS NULL OR detail NOT LIKE ?)",
-        (*sorted(judge_ids), DONE_PREFIX + "%"),
+        (*sorted(judge_ids), done_prefix + "%"),
     ).fetchall()
 
     todo = [(t, m, i) for t, m, i in rows if (t, m, i) in texts]
     missing = [(t, m, i) for t, m, i in rows if (t, m, i) not in texts]
-    print(f"judge-track rows not yet regraded: {len(rows)}, regradable: {len(todo)}, "
-          f"missing transcripts: {len(missing)}")
+    print(f"judge={j.model} prefix={done_prefix!r}: rows not yet regraded={len(rows)}, "
+          f"regradable={len(todo)}, missing transcripts={len(missing)}")
     for key in missing:
         print("  MISSING", key)
-
-    j = config.build_judge()
 
     def regrade(key):
         t, _m, _i = key
@@ -71,7 +85,7 @@ def main(argv: list[str]) -> int:
             con.execute(
                 "UPDATE scores SET score=?, passed=?, detail=? "
                 "WHERE task_id=? AND model=? AND idx=?",
-                (g.score, int(g.passed), f"{DONE_PREFIX} {g.detail}", t, m, i))
+                (g.score, int(g.passed), f"{done_prefix} {g.detail}", t, m, i))
             con.commit()
             done += 1
             if done % 25 == 0:

@@ -12,5 +12,5 @@ grader:
     - "Timer sets Persistent=true for catch-up after downtime"
     - "Service is Type=oneshot with the given ExecStart path; timer has WantedBy=timers.target"
     - "Gives the user-level install commands: place or link units under ~/.config/systemd/user, daemon-reload, enable --now the timer"
-source: "systemd.timer(5) and systemd.service(5) semantics; the owner's own ledger-weekly.timer (dotfiles/systemd), 2026-09-15"
+source: "systemd.timer(5) and systemd.service(5) semantics; author's weekly ledger timer pattern, 2026-09-15"
 samples: 5

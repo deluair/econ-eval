@@ -4,11 +4,13 @@
 # results/transcripts-<date>-<model>-shardIofK.jsonl (gitignored, back up with backup.sh).
 # Usage: scripts/run_2026_09_15.sh [date]
 cd "$(dirname "$0")/.."
-# DEEPSEEK_API_KEY comes from the machine config (Keychain resolver); source it before
-# `set -u`, which aborts the resolver on an unbound variable (first launch, 2026-09-15).
+# Optional machine env file providing DEEPSEEK_API_KEY; source before `set -u`
+# so key resolvers that reference unset variables do not abort early.
 # Never export ANTHROPIC_API_KEY here: the CLI judge must stay on the Claude subscription.
-source "$HOME/dotfiles/config.sh" >/dev/null 2>&1 || true
-export DEEPSEEK_API_KEY   # config.sh assigns without exporting; children need it
+if [ -n "${ECON_EVAL_ENV_FILE:-}" ] && [ -f "$ECON_EVAL_ENV_FILE" ]; then
+  source "$ECON_EVAL_ENV_FILE" >/dev/null 2>&1 || true
+fi
+export DEEPSEEK_API_KEY   # ensure child shards inherit if assigned without export
 unset ANTHROPIC_API_KEY
 set -u
 [ -n "${DEEPSEEK_API_KEY:-}" ] || echo "WARN: DEEPSEEK_API_KEY unset; deepseek-flash shards will fail"

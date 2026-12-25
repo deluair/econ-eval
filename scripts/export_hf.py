@@ -307,7 +307,8 @@ def fmt_verdict(row: dict, anchor_label: str) -> str:
     if v == "reference":
         return "reference"
     p = row["sign_test_p_vs_anchor"]
-    return f"{v} (p={p:.3f})"
+    h = row["sign_test_p_holm"]
+    return f"{v} (p={p:.3f} / Holm {h:.3f})"
 
 
 def overall_md(table: list[dict], anchor_label: str) -> str:
@@ -315,7 +316,7 @@ def overall_md(table: list[dict], anchor_label: str) -> str:
              f"[{r['ci_low']:.3f}, {r['ci_high']:.3f}]", r["tasks"], fmt_cost(r),
              fmt_cpc(r), fmt_verdict(r, anchor_label)] for r in table]
     return md_table(["#", "model", "score", "95% CI", "tasks", "total cost",
-                     "cost per correct", f"vs {anchor_label}"], rows)
+                     "cost per correct", f"vs {anchor_label} (sign p / Holm p)"], rows)
 
 
 def tracks_md(tracks: list[dict], present: list[str]) -> str:
@@ -405,9 +406,11 @@ Spark 1.3 were added on {RUN_A_DATE}, same tasks, same judge.
 
 {overall_md(A, "Opus 4.8")}
 
-Score is the mean over tasks of each task's mean over 5 samples. "vs Opus 4.8"
-is an exact two-sided binomial sign test on per-task means, alpha 0.05; with
-20 tasks it is a coarse instrument, so read "tied" as "not shown worse".
+Score is the mean over tasks of each task's compensated mean over 5 samples.
+"vs Opus 4.8" reports the exact two-sided binomial sign test on per-task means
+(alpha 0.05) alongside the Holm-Bonferroni FWER-adjusted p-value across the 11
+simultaneous comparisons; with 20 tasks it is a coarse instrument, so read
+"tied" as "not shown worse".
 
 **The headline:** {a_top['label']} outscores Claude Opus 4.8, {a_top['score']:.3f}
 to {a_ref['score']:.3f}, at roughly 1/{ratio:.0f} of the cost per correct answer.

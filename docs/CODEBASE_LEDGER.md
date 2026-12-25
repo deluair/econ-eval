@@ -46,8 +46,8 @@ any audit; write findings back here, dated.
   text is the last `item.completed` agent_message, usage from `turn.completed`
   (about 25k harness input tokens per call). `gemini-3.8-flash` = `agy.py`,
   `agy -p --output-format json --model gemini-3.8-flash-high --disable-slash-commands`
-  from an empty scratch dir; text in `response`, usage in `usage` (about 13k
-  harness input tokens), `status` must be SUCCESS (a 503 "No capacity" returns
+  from an empty scratch dir; text in `response`, usage in `usage` (median ~24.6k,
+  mean ~24.9k harness input tokens), `status` must be SUCCESS (a 503 "No capacity" returns
   status ERROR with text still filled and is retried). The agy prompt carries a
   PREAMBLE telling the agent to answer in the reply and touch no files: without
   it Gemini tried `read_file` on "return only the code" prompts, print mode
@@ -62,8 +62,8 @@ any audit; write findings back here, dated.
   `--disable-web-tools --disable-reminders --no-foreign-personal-context`,
   which cut harness input from 35-70k to about 25k tokens per call. Two
   samples per task (cut from 5 for token cost; tasks reached before the cut
-  keep up to 5). Run split across machines: completions on galaxy with
-  `JUDGE=defer`, judge rows regraded on ms5 with `JUDGE=astra
+  keep up to 5). Run split across hosts: completions on the Windows Muse host with
+  `JUDGE=defer`, judge rows regraded on the Codex host with `JUDGE=astra
   scripts/regrade_judge.py` (see `scripts/run_2026_10_13.sh`).
 - `eval --shard i/k` (2026-09-15) partitions the task list by index modulo k so
   k workers of one model can run at once against the shared sqlite cache; each
@@ -137,9 +137,18 @@ any audit; write findings back here, dated.
      crash on `scores.sqlite`) and synced dynamic model counts in `hf_space_template.html`.
   4. **Hygiene & local CI (`scripts/verify.sh`)**: generalized the example path in
      `tasks/review-systemd-timer.yaml` and `scripts/gen_tasks_2026_09_15.py` to
-     `/usr/local/bin/weekly-ledger.sh` (rubric unchanged); added executable
-     `scripts/verify.sh` (`make verify`) enforcing hygiene, `ruff check`, `pytest`
-     (126 unit & mathematical-invariant tests), and live offline `export_hf.py` checks.
+     `/usr/local/bin/weekly-ledger.sh` (rubric unchanged) and removed internal host and
+     machine-local config references from launch scripts and docs; added executable
+     `scripts/verify.sh` (`make verify`) enforcing hygiene, full-repo `ruff check`,
+     `pytest` (128 unit & mathematical-invariant tests), and live offline `export_hf.py` checks.
+  5. **Public showcase polish (`2026-12-25`)**: aligned `bootstrap_ci` point estimate to
+     compensated `math.fsum`; fixed import-time `MUSE_CLI` default-arg evaluation in
+     `adapters/muse.py`; derived `regrade_judge.py` prefix from the active judge (refusing
+     `JUDGE=defer`); suppressed overlapping log-scale minor ticks in `report.py`; regenerated
+     Leaderboard B reports (`2026-09-15`, `2026-10-13`, `2026-10-15`) from `scores.sqlite`
+     so every published report matches the audited IEEE-754 tie fix; corrected `gemini-3.8-flash`
+     / `gpt-6-astra` input-token stats in docs and Leaderboard B sample-count text in
+     `hf_space_template.html`; resolved all 60 `C408` lints in `scripts/gen_tasks_2026_09_15.py`.
 
 - 2026-10-15: Muse Wonder 1.0 added to Leaderboard B (run 2026-10-13, 2 samples
   per task, Astra judge, all 38 judge rows per model stamped `astra-judge`).
@@ -254,11 +263,11 @@ any audit; write findings back here, dated.
   linear projection. Default is 16.
 - Task files are append-only so cached completions stay valid; never edit an
   existing task prompt without wiping its cached rows.
-- `~/dotfiles/config.sh` assigns `DEEPSEEK_API_KEY` without exporting it, and
-  its Keychain resolver aborts under `set -u`. A launcher must `source` it
-  before `set -u` and then `export DEEPSEEK_API_KEY` explicitly, or every
-  DeepSeek worker dies with "DEEPSEEK_API_KEY is not set" after printing its
-  task count (two wasted launches, 2026-09-15). `run_2026_09_15.sh` does both.
+- Shell env files that assign `DEEPSEEK_API_KEY` without exporting it (or resolve
+  keys via helpers that reference unset variables) must be sourced before `set -u`
+  and followed by `export DEEPSEEK_API_KEY`, or every DeepSeek worker dies with
+  "DEEPSEEK_API_KEY is not set" after printing its task count (two wasted launches,
+  2026-09-15). `run_2026_09_15.sh` handles both via optional `ECON_EVAL_ENV_FILE`.
 - On Claude Fable 5.1 and GPT-6 Astra the objective tracks were solved at
   1.000 through the first 100 rows (2026-09-15); the writing/review judge rows
   are where they separate, same shape as the 2026-08-01 finding.

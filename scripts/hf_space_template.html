@@ -94,14 +94,14 @@ footer { margin-top: 48px; color: var(--ink-2); font-size: 14px; }
       <li><b>No price for <span id="b-sub-count"></span> models.</b> Subscription-only CLI models have no verified public API list price, so no cost is shown for them.</li>
     </ol>
   </div>
-  <div class="card"><p class="title">Score with 95% confidence interval</p><p class="sub">Mean over tasks completed of each task's mean over 5 samples. Hover for the head-to-head against GPT-6 Astra.</p><div id="dotB"></div></div>
+  <div class="card"><p class="title">Score with 95% confidence interval</p><p class="sub">Mean over tasks completed of each task's mean over its samples (5 for 2026-09-15 models, 2 for Muse Wonder, 1 for Gemini 4 Argon). Hover for the head-to-head against GPT-6 Astra.</p><div id="dotB"></div></div>
   <h3>Table</h3>
   <div class="wrap" id="tableB"></div>
   <h3>Per track</h3>
   <div class="wrap" id="tracksB"></div>
 
   <footer>
-    <p><b>Method.</b> <code>numeric</code>: parse the ANSWER line, compare to a reference within a per-task relative tolerance (0.5% for RCA). <code>code_exec</code>: run the returned code in a sandbox against assertions. <code>judge</code>: a rubric of 4 to 5 points scored 0 or 1 each, blind to model identity. Confidence intervals: percentile bootstrap over tasks then samples, 5,000 iterations, seed 0. Head-to-head: exact two-sided binomial sign test on per-task means, ties dropped, alpha 0.05. References come from BACI (CEPII), WTO MFN lines, the NY Fed ACM series, and stated formulas; no fabricated values.</p>
+    <p><b>Method.</b> <code>numeric</code>: parse the ANSWER line, compare to a reference within a per-task relative tolerance (0.5% for RCA). <code>code_exec</code>: run the returned code in a sandbox against assertions. <code>judge</code>: a rubric of 4 to 5 points scored 0 or 1 each, blind to model identity. Confidence intervals: hierarchical percentile bootstrap over tasks then samples, 5,000 iterations, seed 0. Head-to-head: exact two-sided binomial sign test and exact Wilcoxon signed-rank test on compensated per-task means (tie tolerance 1e-12, alpha 0.05), with Holm-Bonferroni FWER adjustment across simultaneous comparisons. References come from BACI (CEPII), WTO MFN lines, the NY Fed ACM series, and stated formulas; no fabricated values.</p>
     <p class="muted">Generated <span id="gen"></span> from scores.sqlite at commit <span id="commit"></span>. CC BY 4.0. Md Deluair Hossen.</p>
   </footer>
 </main>

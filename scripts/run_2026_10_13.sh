@@ -5,10 +5,10 @@
 # N samples per task (2 on the 2026-10-13 run, cut from the default 5 for token
 # cost; tasks the first launch reached keep up to 5), W workers per model (5).
 #
-# Two steps, because on 2026-10-13 muse was signed in only on galaxy (Windows) and
-# codex (the Astra judge used for leaderboard B on 2026-09-15) only on ms5:
-#   1. galaxy: MUSE_CLI=<muse-bin exe> scripts/run_2026_10_13.sh   (JUDGE=defer)
-#   2. ms5:    JUDGE=astra uv run python scripts/regrade_judge.py results/transcripts-2026-10-13-*.jsonl
+# Two steps when Muse CLI (Windows host) and Codex CLI (Astra judge host) live on
+# separate machines:
+#   1. Muse host:  MUSE_CLI=<muse-bin exe> scripts/run_2026_10_13.sh   (JUDGE=defer)
+#   2. Codex host: JUDGE=astra uv run python scripts/regrade_judge.py results/transcripts-2026-10-13-*.jsonl
 # Usage: scripts/run_2026_10_13.sh [date]
 cd "$(dirname "$0")/.." || exit 1
 unset ANTHROPIC_API_KEY

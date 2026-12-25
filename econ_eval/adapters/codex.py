@@ -2,9 +2,9 @@
 
 The event stream is JSONL: `item.completed` with `item.type == "agent_message"`
 carries answer text (the last one is the final answer), `turn.completed` carries
-`usage.input_tokens` / `usage.output_tokens` (input includes about 25k of Codex
-harness context per call, measured 2026-09-15; cached_input_tokens is reported
-separately). GPT-6 Astra is served on the plan only, so the cost column is
+`usage.input_tokens` / `usage.output_tokens` (input includes Codex harness context:
+median ~25.6k, mean ~45.8k per non-agent call across the 2026-09-15 run;
+cached_input_tokens is reported separately). GPT-6 Astra is served on the plan only, so the cost column is
 notional. Runs from an empty scratch directory with the default read-only sandbox.
 """
 from __future__ import annotations

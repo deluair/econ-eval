@@ -9,6 +9,7 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import matplotlib.ticker as mticker
 
 from econ_eval import stats
 from econ_eval.config import PRICES, SUBSCRIPTION_MODELS
@@ -231,6 +232,7 @@ def build_report(db_path: Path, out_md: Path, out_png: Path,
             ax.annotate(m.split("/")[-1], (cpc, overall_means[m]), xytext=(5, 5),
                         textcoords="offset points", fontsize=8)
         ax.set_xscale("log")
+        ax.xaxis.set_minor_formatter(mticker.NullFormatter())
         ax.set_xlabel("cost per correct answer (USD, log scale)")
         ax.set_ylabel("mean score")
         ax.set_title("econ-eval: quality vs cost")

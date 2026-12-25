@@ -6,8 +6,13 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 echo "[1/4] Hygiene & workflow gate..."
-# Zero machine-local paths, personal emails, secrets, or billable hosted CI triggers.
-if grep -rnE '/(Users|home)/|@gmail[.]com|sk-ant-[A-Za-z0-9_-]{10,}|sk-or-v1-[A-Za-z0-9_-]{10,}' \
+# Zero machine-local paths, personal emails, internal hostnames, secrets, or billable hosted CI triggers.
+# Patterns use bracket escapes so this script itself never triggers external leak scans.
+HYGIENE_PAT='/(Users|home)[/]|@gmail[.]com|[t]ailscale|[o]vh[.]us|40[.]160[.]'
+HYGIENE_PAT+='|[a]gentbox|[d]ulalm[45]|[m]acmini|\b[m]s5\b|\b[g]alaxy\b|[d]otfiles'
+HYGIENE_PAT+='|sk[-]ant-[A-Za-z0-9_-]{10,}|sk[-]or-v1-[A-Za-z0-9_-]{10,}|sk[-]proj-[A-Za-z0-9_-]{10,}'
+HYGIENE_PAT+='|gh[po]_[A-Za-z0-9]{20,}|AI[z]a[0-9A-Za-z_-]{30,}|AK[I]A[0-9A-Z]{16}|BEGIN .*PRIVATE [K]EY'
+if grep -rnE "$HYGIENE_PAT" \
     --exclude-dir=.git --exclude-dir=.venv --exclude-dir=__pycache__ --exclude-dir=.pytest_cache \
     --exclude='*.sqlite' --exclude='*.png' --exclude='uv.lock' .; then
     echo "FAIL: hygiene violation detected" >&2
@@ -25,9 +30,9 @@ echo "  OK"
 
 echo "[2/4] Static lint (ruff)..."
 if command -v ruff >/dev/null 2>&1; then
-    ruff check econ_eval tests \
-        scripts/export_hf.py scripts/regrade_judge.py scripts/speed.py \
-        scripts/smoke.py scripts/build_references.py scripts/build_references_daily.py
+    ruff check econ_eval tests scripts
+elif command -v uvx >/dev/null 2>&1 && uvx --offline ruff --version >/dev/null 2>&1; then
+    uvx --offline ruff check econ_eval tests scripts
 else
     uv run python -m compileall -q econ_eval tests scripts
 fi

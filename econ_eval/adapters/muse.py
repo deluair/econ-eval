@@ -81,11 +81,11 @@ class MuseAdapter:
     # never gives, so a short timeout plus the retry loop is the recovery path.
     # MUSE_CLI: on Windows `muse` is a .cmd shim that keeps only the first line
     # of a multi-line prompt; point it at the muse-bin-*.exe beside the shim.
-    def __init__(self, cli: str = os.environ.get("MUSE_CLI", "muse"), timeout_s: int = 180,
+    def __init__(self, cli: str | None = None, timeout_s: int = 180,
                  name: str = "muse", model: str = MODEL,
                  request_model: str | None = None,
                  contributor_mode: str | None = None) -> None:
-        self.cli = cli
+        self.cli = cli if cli is not None else os.environ.get("MUSE_CLI", "muse")
         self.timeout_s = timeout_s
         self.name = name
         self.model = model

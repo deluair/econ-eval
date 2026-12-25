@@ -2,8 +2,8 @@
 
 `agy -p --output-format json` returns one JSON object: `status` (SUCCESS/ERROR),
 `response` (final text), `usage.input_tokens` / `usage.output_tokens`. Input tokens
-include the agy harness context (about 13k per call, measured 2026-09-15), so token
-figures are an upper bound like the Claude CLI rows. Gemini 3.8 Flash is served only
+include the agy harness context (median ~24.6k, mean ~24.9k per call across the
+2026-09-15 run), so token figures are an upper bound like the Claude CLI rows. Gemini 3.8 Flash is served only
 through this subscription (not on the Gemini API, verified 2026-08-21), so the cost
 column is notional. Each call runs from an empty scratch directory; the prompt is
 text-only, so no tool permissions are needed.

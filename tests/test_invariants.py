@@ -15,6 +15,7 @@ import yaml
 
 from econ_eval import stats
 from econ_eval.__main__ import _parse_shard
+from econ_eval.adapters.muse import MuseAdapter
 from econ_eval.adapters.openrouter import OpenRouterAdapter
 from econ_eval.adapters.opus import OpusAdapter
 from econ_eval.agent_loop import _exec_tool
@@ -22,6 +23,7 @@ from econ_eval.graders import artifact, code_exec, exact, judge, numeric
 from econ_eval.models import Completion, Grade, Task
 from econ_eval.report import build_report
 from econ_eval.runner import SCHEMA
+from scripts.regrade_judge import _resolve_done_prefix
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -154,6 +156,8 @@ def test_ieee754_order_invariant_tie_in_paired_tests():
     assert stats.paired_winrate(a, b) == (0.5, 1)
     assert stats.sign_test(a, b) == 1.0
     assert stats.wilcoxon_signed_rank(a, b) == 1.0
+    # Compensated point estimate in bootstrap_ci is also order-invariant
+    assert stats.bootstrap_ci(a, iters=10, seed=0)[0] == stats.bootstrap_ci(b, iters=10, seed=0)[0]
 
 
 def test_paired_tests_reject_mismatched_lengths():
@@ -293,6 +297,23 @@ def test_cli_shard_validation():
     for bad in ("3/3", "-1/3", "0/0", "bad", "1/2/3"):
         with pytest.raises(ValueError):
             _parse_shard(bad)
+
+
+def test_muse_cli_env_read_at_instantiation(monkeypatch):
+    monkeypatch.setenv("MUSE_CLI", "/custom/bin/muse-bin")
+    assert MuseAdapter().cli == "/custom/bin/muse-bin"
+    assert MuseAdapter(cli="explicit-muse").cli == "explicit-muse"
+
+
+def test_regrade_done_prefix_tracks_active_judge(monkeypatch):
+    monkeypatch.delenv("DONE_PREFIX", raising=False)
+    assert _resolve_done_prefix("claude-opus-5") == "opus5-judge"
+    assert _resolve_done_prefix("gpt-6-astra") == "astra-judge"
+    assert _resolve_done_prefix("custom-model") == "custom-model-judge"
+    with pytest.raises(ValueError, match="JUDGE=defer"):
+        _resolve_done_prefix("deferred")
+    monkeypatch.setenv("DONE_PREFIX", "custom-prefix")
+    assert _resolve_done_prefix("claude-opus-5") == "custom-prefix"
 
 
 def test_report_subscription_only_and_agent_track_consistency(tmp_path):

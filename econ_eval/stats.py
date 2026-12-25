@@ -65,7 +65,7 @@ def bootstrap_ci(
     per_task = _validate_tasks(scores_by_task)
     rng = np.random.default_rng(seed)
     n = len(per_task)
-    point = float(np.mean([t.mean() for t in per_task]))
+    point = float(fsum(fsum(float(x) for x in t) / len(t) for t in per_task) / n)
     boot = np.empty(iters)
     for b in range(iters):
         task_idx = rng.integers(0, n, n)
