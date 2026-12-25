@@ -4,6 +4,7 @@ Pure numpy + standard library; no scipy dependency. Deterministic given a seed.
 """
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Sequence
 from math import comb, erfc, fsum, isfinite, sqrt
 
@@ -12,12 +13,20 @@ import numpy as np
 TIE_TOL = 1e-12
 
 
+def _validate_tol(tol: float, name: str = "tie_tol") -> float:
+    if isinstance(tol, bool) or not isfinite(tol) or tol < 0.0:
+        raise ValueError(f"{name} must be finite and >= 0, got {tol!r}")
+    return float(tol)
+
+
 def _validate_tasks(scores_by_task: Sequence[Sequence[float]], name: str = "scores_by_task") -> list[np.ndarray]:
     if len(scores_by_task) == 0:
         raise ValueError(f"{name} must be non-empty")
     out: list[np.ndarray] = []
     for i, t in enumerate(scores_by_task):
         arr = np.asarray(t, dtype=float)
+        if arr.ndim != 1:
+            raise ValueError(f"{name}[{i}] must be a 1D sequence of samples, got {arr.ndim}D")
         if arr.size == 0:
             raise ValueError(f"{name}[{i}] must have at least one sample")
         if not np.all(np.isfinite(arr)):
@@ -58,14 +67,19 @@ def bootstrap_ci(
     Resamples tasks with replacement; within each resampled task, resamples
     its samples with replacement. Preserves exact draw ordering for reproducibility.
     """
-    if iters < 1:
-        raise ValueError(f"iters must be >= 1, got {iters}")
-    if not (0.0 < alpha < 1.0):
-        raise ValueError(f"alpha must lie in (0, 1), got {alpha}")
+    if isinstance(iters, bool) or iters < 1:
+        raise ValueError(f"iters must be >= 1, got {iters!r}")
+    if isinstance(alpha, bool) or not isfinite(alpha) or not (0.0 < alpha < 1.0):
+        raise ValueError(f"alpha must lie in (0, 1), got {alpha!r}")
     per_task = _validate_tasks(scores_by_task)
     rng = np.random.default_rng(seed)
     n = len(per_task)
     point = float(fsum(fsum(float(x) for x in t) / len(t) for t in per_task) / n)
+    # Zero-variance degenerate case: exact degenerate interval prevents IEEE-754
+    # mismatch between compensated point mean and np.mean bootstrap draws.
+    first_val = float(per_task[0][0])
+    if all(bool(np.all(t == first_val)) for t in per_task):
+        return point, point, point
     boot = np.empty(iters)
     for b in range(iters):
         task_idx = rng.integers(0, n, n)
@@ -91,10 +105,10 @@ def paired_diff_ci(
     Resamples paired tasks jointly with replacement, preserving cross-task
     difficulty covariance, then resamples each model's replicates within task.
     """
-    if iters < 1:
-        raise ValueError(f"iters must be >= 1, got {iters}")
-    if not (0.0 < alpha < 1.0):
-        raise ValueError(f"alpha must lie in (0, 1), got {alpha}")
+    if isinstance(iters, bool) or iters < 1:
+        raise ValueError(f"iters must be >= 1, got {iters!r}")
+    if isinstance(alpha, bool) or not isfinite(alpha) or not (0.0 < alpha < 1.0):
+        raise ValueError(f"alpha must lie in (0, 1), got {alpha!r}")
     if len(a_by_task) != len(b_by_task):
         raise ValueError(
             f"paired inputs must have equal task counts ({len(a_by_task)} != {len(b_by_task)})"
@@ -102,7 +116,15 @@ def paired_diff_ci(
     pa = _validate_tasks(a_by_task, "a_by_task")
     pb = _validate_tasks(b_by_task, "b_by_task")
     n = len(pa)
-    point = float(np.mean(_paired_diffs(a_by_task, b_by_task)))
+    task_diffs = [
+        fsum(float(x) for x in ta) / len(ta) - fsum(float(x) for x in tb) / len(tb)
+        for ta, tb in zip(pa, pb)
+    ]
+    point = float(fsum(task_diffs) / n)
+    # Zero-variance degenerate case: all A samples constant and all B samples constant.
+    a0, b0 = float(pa[0][0]), float(pb[0][0])
+    if all(bool(np.all(t == a0)) for t in pa) and all(bool(np.all(t == b0)) for t in pb):
+        return point, point, point
     rng = np.random.default_rng(seed)
     # Pre-draw task indices and vectorized within-task bootstrap means when rectangular,
     # falling back to jagged per-task resampling when sample counts vary by task.
@@ -139,9 +161,10 @@ def paired_counts(
     tie_tol: float = TIE_TOL,
 ) -> tuple[int, int, int]:
     """Return (wins, losses, ties) for A vs B on per-task means within tie_tol."""
+    tol = _validate_tol(tie_tol, "tie_tol")
     diffs = _paired_diffs(a_by_task, b_by_task)
-    wins = int(np.sum(diffs > tie_tol))
-    losses = int(np.sum(diffs < -tie_tol))
+    wins = int(np.sum(diffs > tol))
+    losses = int(np.sum(diffs < -tol))
     ties = int(diffs.size - wins - losses)
     return wins, losses, ties
 
@@ -159,15 +182,17 @@ def paired_winrate(
 
 
 def latency_summary(xs: Sequence[float]) -> dict[str, float]:
-    """n, mean, median, p95, min, max of per-sample latencies. Raises on empty or non-finite."""
+    """n, mean, median, p95, min, max of per-sample latencies. Raises on empty, negative, or non-finite."""
     a = np.asarray([float(x) for x in xs], dtype=float)
     if a.size == 0:
         raise ValueError("no latencies")
     if not np.all(np.isfinite(a)):
         raise ValueError("latencies must be finite")
+    if np.any(a < 0.0):
+        raise ValueError("latencies must be non-negative")
     return {
         "n": int(a.size),
-        "mean": float(a.mean()),
+        "mean": float(fsum(float(x) for x in a) / a.size),
         "median": float(np.median(a)),
         "p95": float(np.percentile(a, 95)),
         "min": float(a.min()),
@@ -177,6 +202,12 @@ def latency_summary(xs: Sequence[float]) -> dict[str, float]:
 
 def check_latency_bars(medians: dict[str, float], bars: dict[str, float]) -> list[str]:
     """Sorted model names whose median latency exceeds their bar (models without rows ignored)."""
+    for name, bar in bars.items():
+        if isinstance(bar, bool) or not isfinite(bar) or bar < 0.0:
+            raise ValueError(f"latency bar for {name!r} must be finite and >= 0, got {bar!r}")
+    for name, med in medians.items():
+        if isinstance(med, bool) or not isfinite(med) or med < 0.0:
+            raise ValueError(f"median latency for {name!r} must be finite and >= 0, got {med!r}")
     return sorted(n for n, b in bars.items() if n in medians and medians[n] > b)
 
 
@@ -209,8 +240,9 @@ def wilcoxon_signed_rank(
     programming on doubled integer midranks (2 * r_i). Above n = 50, uses the
     tie- and continuity-corrected normal approximation.
     """
+    tol = _validate_tol(tie_tol, "tie_tol")
     diffs = _paired_diffs(a_by_task, b_by_task)
-    nz = [float(d) for d in diffs if abs(float(d)) > tie_tol]
+    nz = [float(d) for d in diffs if abs(float(d)) > tol]
     n = len(nz)
     if n == 0:
         return 1.0
@@ -221,7 +253,7 @@ def wilcoxon_signed_rank(
     i = 0
     while i < n:
         j = i
-        while j + 1 < n and abs(abs_d[order[j + 1]] - abs_d[order[i]]) <= tie_tol:
+        while j + 1 < n and abs(abs_d[order[j + 1]] - abs_d[order[i]]) <= tol:
             j += 1
         # 1-based positions i+1..j+1 have average (i+j+2)/2, so doubled midrank = i+j+2
         r2 = i + j + 2
@@ -289,18 +321,20 @@ def benjamini_hochberg(p_values: Sequence[float]) -> list[float]:
     return adj
 
 
-def cohens_kappa(rater_a: Sequence[int | bool], rater_b: Sequence[int | bool]) -> float:
+def cohens_kappa(rater_a: Sequence[object], rater_b: Sequence[object]) -> float:
     """Unweighted Cohen's kappa for two sequences of binary/categorical ratings."""
     if len(rater_a) != len(rater_b) or len(rater_a) == 0:
         raise ValueError("raters must be non-empty and equal length")
+    for seq_name, seq in (("rater_a", rater_a), ("rater_b", rater_b)):
+        for v in seq:
+            if isinstance(v, float) and not isfinite(v):
+                raise ValueError(f"{seq_name} contains non-finite value {v!r}")
     n = len(rater_a)
-    labels = sorted(set(rater_a) | set(rater_b))
+    counts_a = Counter(rater_a)
+    counts_b = Counter(rater_b)
+    labels = list(dict.fromkeys([*rater_a, *rater_b]))
     p_o = sum(1 for a, b in zip(rater_a, rater_b) if a == b) / n
-    p_e = sum(
-        (sum(1 for a in rater_a if a == lab) / n)
-        * (sum(1 for b in rater_b if b == lab) / n)
-        for lab in labels
-    )
+    p_e = fsum((counts_a[lab] / n) * (counts_b[lab] / n) for lab in labels)
     if abs(1.0 - p_e) <= TIE_TOL:
         return 1.0 if abs(1.0 - p_o) <= TIE_TOL else 0.0
     return float((p_o - p_e) / (1.0 - p_e))
@@ -314,15 +348,21 @@ def task_discrimination(
 
     Input maps task_id -> {model_id -> sample_scores}. Sorted by spread descending.
     """
+    tol = _validate_tol(ceiling_tol, "ceiling_tol")
     rows: list[dict[str, float | str | int]] = []
     for task_id, by_model in sorted(scores_by_task.items()):
         if not by_model:
             continue
-        means = {
-            m: fsum(float(x) for x in xs) / len(xs)
-            for m, xs in by_model.items()
-            if len(xs) > 0
-        }
+        means: dict[str, float] = {}
+        for m, xs in by_model.items():
+            if len(xs) == 0:
+                continue
+            arr = np.asarray(xs, dtype=float)
+            if arr.ndim != 1:
+                raise ValueError(f"{task_id}/{m} samples must be 1D, got {arr.ndim}D")
+            if not np.all(np.isfinite(arr)):
+                raise ValueError(f"{task_id}/{m} contains non-finite values")
+            means[m] = fsum(float(x) for x in arr) / arr.size
         if not means:
             continue
         vals = np.array(list(means.values()), dtype=float)
@@ -330,18 +370,18 @@ def task_discrimination(
         best = float(vals.max())
         worst = float(vals.min())
         spread = best - worst
-        ceiling_rate = float(np.mean(vals >= 1.0 - ceiling_tol))
+        ceiling_rate = float(np.mean(vals >= 1.0 - tol))
         rows.append({
             "task_id": task_id,
             "n_models": len(means),
-            "mean": float(vals.mean()),
+            "mean": float(fsum(float(x) for x in vals) / vals.size),
             "std": float(vals.std(ddof=0)),
             "min": worst,
             "max": best,
             "spread": spread,
             "worst_model": worst_m,
             "ceiling_rate": ceiling_rate,
-            "saturated": int(spread <= ceiling_tol),
+            "saturated": int(spread <= tol),
         })
     rows.sort(key=lambda r: (-float(r["spread"]), str(r["task_id"])))
     return rows

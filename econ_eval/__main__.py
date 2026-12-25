@@ -22,14 +22,24 @@ def _parse_shard(spec: str) -> tuple[int, int]:
     return i, k
 
 
+def _split_csv(val: str | None) -> list[str] | None:
+    if not val:
+        return None
+    items = [part.strip() for part in val.split(",") if part.strip()]
+    return items or None
+
+
 def cmd_eval(args):
     from econ_eval.runner import run
 
+    if args.n < 1:
+        raise ValueError(f"-n/--samples must be >= 1, got {args.n}")
     tasks = _load_tasks()
     if not tasks:
         print("no tasks in tasks/ - add some first", file=sys.stderr)
         return 1
-    only = set(args.models.split(",")) if args.models else None
+    only_list = _split_csv(args.models)
+    only = set(only_list) if only_list else None
     models = config.build_models(only)
     judge = config.build_judge() if any(t.grader["type"] == "judge" for t in tasks) else None
     suffix = f"-{'-'.join(sorted(only))}" if only else ""
@@ -46,8 +56,8 @@ def cmd_eval(args):
 def cmd_report(args):
     from econ_eval.report import build_report
 
-    tracks = args.tracks.split(",") if args.tracks else None
-    only_models = args.models.split(",") if args.models else None
+    tracks = _split_csv(args.tracks)
+    only_models = _split_csv(args.models)
     suffix = f"-{'-'.join(tracks)}" if tracks else ""
     md = config.RESULTS_DIR / f"report-{args.date}{suffix}.md"
     png = config.RESULTS_DIR / f"plot-{args.date}{suffix}.png"
@@ -97,7 +107,11 @@ def main(argv=None):
     pp.set_defaults(func=cmd_probe)
 
     args = p.parse_args(argv)
-    return args.func(args)
+    try:
+        return args.func(args)
+    except ValueError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

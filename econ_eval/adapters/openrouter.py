@@ -50,17 +50,26 @@ class OpenRouterAdapter:
                         request=r.request, response=r,
                     )
                 r.raise_for_status()
-                data = r.json()
-                if not data.get("choices"):
+                try:
+                    data = r.json()
+                except ValueError as exc:
+                    raise RuntimeError(f"invalid JSON from openrouter: {exc}") from exc
+                if not isinstance(data, dict) or not data.get("choices"):
                     raise RuntimeError(f"no choices in response: {str(data)[:200]}")
                 break
-            except (httpx.HTTPStatusError, httpx.TransportError, RuntimeError):
+            except httpx.HTTPStatusError as exc:
+                status = exc.response.status_code if exc.response is not None else 0
+                if (status != 429 and 400 <= status < 500) or attempt == RETRIES - 1:
+                    raise
+                time.sleep(5 * (attempt + 1))
+            except (httpx.TransportError, RuntimeError):
                 if attempt == RETRIES - 1:
                     raise
                 time.sleep(5 * (attempt + 1))
         latency = time.monotonic() - t0
-        choice = data["choices"][0]
-        text = choice["message"].get("content") or ""
+        choice = data["choices"][0] or {}
+        msg = choice.get("message") or {}
+        text = msg.get("content") or ""
         usage = data.get("usage") or {}
         return Completion(
             text=text,

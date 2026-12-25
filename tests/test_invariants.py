@@ -4,26 +4,36 @@ from __future__ import annotations
 import itertools
 import json
 import math
+import re
 import sqlite3
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import httpx
 import pytest
 import yaml
 
-from econ_eval import stats
+from econ_eval import runner, stats
 from econ_eval.__main__ import _parse_shard
+from econ_eval.__main__ import main as cli_main
+from econ_eval.adapters.agy import AgyAdapter
+from econ_eval.adapters.agy import _parse as agy_parse
+from econ_eval.adapters.codex import CodexAdapter
 from econ_eval.adapters.muse import MuseAdapter
+from econ_eval.adapters.muse import _session_usage as muse_session_usage
 from econ_eval.adapters.openrouter import OpenRouterAdapter
 from econ_eval.adapters.opus import OpusAdapter
-from econ_eval.agent_loop import _exec_tool
+from econ_eval.adapters.opus import _parse as opus_parse
+from econ_eval.agent_loop import MAX_RUN_TIMEOUT_S, _exec_tool, run_agent
 from econ_eval.graders import artifact, code_exec, exact, judge, numeric
 from econ_eval.models import Completion, Grade, Task
 from econ_eval.report import build_report
 from econ_eval.runner import SCHEMA
+from scripts import export_hf
 from scripts.regrade_judge import _resolve_done_prefix
+from scripts.speed import _parse_bars
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -412,3 +422,292 @@ def test_scores_sqlite_integrity_and_negative_ref_audit():
             got, ref = float(parts["got"]), float(parts["ref"])
             tol = float(g.get("tolerance_pct", 0.5)) / 100.0
             assert bool(passed) == (numeric.relative_error(got, ref) <= tol)
+
+
+# ---------------------------- Wave 6A adversarial & property invariants
+
+def test_bootstrap_constant_ieee754_and_report_errorbar_nonnegative(tmp_path):
+    """Regression: fsum vs np.mean on constant 7-sample arrays broke lo <= pt <= hi
+    and crashed matplotlib Axes.errorbar with negative xerr on subscription plots."""
+    for val in (0.1, 0.3, 0.7):
+        pt, lo, hi = stats.bootstrap_ci([[val] * 7], iters=200, seed=0)
+        assert lo == pt == hi
+        d_pt, d_lo, d_hi = stats.paired_diff_ci([[val] * 7], [[val] * 7], iters=200, seed=0)
+        assert d_lo == d_pt == d_hi == 0.0
+
+    db = tmp_path / "const.sqlite"
+    con = sqlite3.connect(db)
+    con.executescript(SCHEMA)
+    for model, val in (("gpt-6-astra", 0.7), ("gemini-4-argon-high", 0.1)):
+        for idx in range(7):
+            con.execute(
+                "INSERT INTO scores VALUES (?,?,?,?,?,?,?,?,?,?)",
+                ("t1", "quantitative", model, idx, val, int(val >= 0.5), 10, 10, 1.0, "ok"),
+            )
+    con.commit()
+    con.close()
+    md, png = tmp_path / "r.md", tmp_path / "p.png"
+    build_report(db, md, png)
+    assert png.exists() and png.stat().st_size > 0
+
+
+def test_stats_adversarial_inputs_rejected():
+    """Reject 0D/2D task shapes, negative/NaN tolerances, NaN discrimination, and bad latencies."""
+    with pytest.raises(ValueError):
+        stats.bootstrap_ci([0.5, 0.8])  # type: ignore[list-item]
+    with pytest.raises(ValueError):
+        stats.bootstrap_ci([[[0.5, 0.8]]])  # type: ignore[list-item]
+    with pytest.raises(ValueError):
+        stats.bootstrap_ci([[0.5]], iters=True)  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        stats.bootstrap_ci([[0.5]], alpha=float("nan"))
+
+    a, b = [[1.0], [0.5]], [[0.5], [1.0]]
+    for bad_tol in (-1e-6, float("nan"), float("inf"), True):
+        with pytest.raises(ValueError):
+            stats.paired_counts(a, b, tie_tol=bad_tol)  # type: ignore[arg-type]
+        with pytest.raises(ValueError):
+            stats.sign_test(a, b, tie_tol=bad_tol)  # type: ignore[arg-type]
+        with pytest.raises(ValueError):
+            stats.wilcoxon_signed_rank(a, b, tie_tol=bad_tol)  # type: ignore[arg-type]
+
+    with pytest.raises(ValueError):
+        stats.task_discrimination({"t1": {"m1": [float("nan")]}})
+    with pytest.raises(ValueError):
+        stats.task_discrimination({"t1": {"m1": [1.0]}}, ceiling_tol=-0.1)
+    with pytest.raises(ValueError):
+        stats.latency_summary([-0.1, 1.0])
+    with pytest.raises(ValueError):
+        stats.check_latency_bars({"m": 1.0}, {"m": float("nan")})
+    with pytest.raises(ValueError):
+        stats.check_latency_bars({"m": 1.0}, {"m": -1.0})
+    with pytest.raises(ValueError):
+        stats.cohens_kappa([float("nan"), 1.0], [1.0, 1.0])
+    # Uncomparable categorical labels still compute exact kappa without TypeError
+    assert stats.cohens_kappa(["pass", None, "pass", None], ["pass", None, "pass", None]) == pytest.approx(1.0)
+
+
+def test_stats_symmetry_and_permutation_invariance_properties():
+    """Paired tests are swap-symmetric and task-permutation invariant; multiplicity is monotone."""
+    a = [[0.8, 0.8, 0.6, 0.8, 0.8], [1.0, 0.5], [0.2, 0.4, 0.6], [0.9], [0.0, 0.0], [0.75, 0.75]]
+    b = [[0.8, 0.8, 0.8, 0.6, 0.8], [0.5, 0.5], [0.5, 0.5, 0.5], [0.4], [0.2, 0.2], [0.25, 0.25]]
+
+    w_ab, l_ab, t_ab = stats.paired_counts(a, b)
+    w_ba, l_ba, t_ba = stats.paired_counts(b, a)
+    assert (w_ab, l_ab, t_ab) == (l_ba, w_ba, t_ba)
+    assert w_ab + l_ab + t_ab == len(a)
+    assert stats.sign_test(a, b) == stats.sign_test(b, a)
+    assert stats.wilcoxon_signed_rank(a, b) == stats.wilcoxon_signed_rank(b, a)
+
+    perm = [3, 0, 5, 1, 4, 2]
+    ap = [a[i] for i in perm]
+    bp = [b[i] for i in perm]
+    assert stats.paired_counts(ap, bp) == (w_ab, l_ab, t_ab)
+    assert stats.sign_test(ap, bp) == stats.sign_test(a, b)
+    assert stats.wilcoxon_signed_rank(ap, bp) == stats.wilcoxon_signed_rank(a, b)
+    assert stats.paired_diff_ci(ap, bp, iters=10, seed=0)[0] == stats.paired_diff_ci(a, b, iters=10, seed=0)[0]
+
+    raw = [0.04, 0.002, 0.15, 0.01, 0.04, 0.5]
+    p_perm = [2, 5, 0, 3, 1, 4]
+    for fn in (stats.holm_bonferroni, stats.benjamini_hochberg):
+        adj = fn(raw)
+        adj_p = fn([raw[i] for i in p_perm])
+        assert adj_p == pytest.approx([adj[i] for i in p_perm])
+        for i in range(len(raw)):
+            for j in range(len(raw)):
+                if raw[i] <= raw[j]:
+                    assert adj[i] <= adj[j] + 1e-12
+
+
+def test_numeric_and_artifact_signed_iso_currency_overflow_and_nonfinite_ref(tmp_path):
+    """Signed ISO currencies retain sign; ANSWER overflow never leaks earlier numbers; NaN ref raises eagerly."""
+    assert numeric.extract_number("ANSWER: -USD 10,337.003") == pytest.approx(-10337.003)
+    assert numeric.extract_number("ANSWER: -BDT 168.75") == pytest.approx(-168.75)
+    assert numeric.extract_number("ANSWER: \u2212Tk. 50.5") == pytest.approx(-50.5)
+    assert numeric.extract_number("ANSWER: -\u20b91,200.50") == pytest.approx(-1200.5)
+    # Overflow on explicit ANSWER line must not fall back to earlier year "2022"
+    assert numeric.extract_number("In 2022 exports grew.\nANSWER: 1e999") is None
+
+    t_nan = _mk({"type": "numeric", "reference": float("nan"), "tolerance_pct": 0.5})
+    with pytest.raises(ValueError, match="finite"):
+        numeric.grade(t_nan, "no digits here")
+
+    t_art_inf = _mk(
+        {"type": "artifact", "mode": "numeric-on-file", "file": "missing.txt",
+         "reference": float("inf"), "tolerance_pct": 0.5},
+        track="agent",
+    )
+    with pytest.raises(ValueError, match="finite"):
+        artifact.grade(t_art_inf, "FINAL", tmp_path)
+
+
+def test_code_exec_metadata_fence_and_judge_adversarial_verdicts(tmp_path):
+    """Python fence metadata is stripped safely, bad timeouts raise, and labeled verdicts override prose."""
+    t_code = _mk({"type": "code_exec", "assertions": "assert sq(4) == 16"}, track="coding")
+    assert code_exec.grade(t_code, '```python title="sol.py"\ndef sq(x): return x*x\n```').passed is True
+    assert code_exec.grade(t_code, "```python3:sol.py\ndef sq(x): return x*x\n```").passed is True
+    # Valid code starting with variable `py = 1` inside an unlabeled fence must NOT be stripped
+    t_var = _mk({"type": "code_exec", "assertions": "assert py == 1"}, track="coding")
+    assert code_exec.grade(t_var, "```\npy = 1\n```").passed is True
+
+    with pytest.raises(ValueError, match="timeout_s"):
+        code_exec.grade(_mk({"type": "code_exec", "assertions": "pass", "timeout_s": 0}, track="coding"), "pass")
+    with pytest.raises(ValueError, match="timeout_s"):
+        artifact.grade(
+            _mk({"type": "artifact", "mode": "assertions-on-file", "assertions": "pass", "timeout_s": 0},
+                track="agent"),
+            "FINAL",
+            tmp_path,
+        )
+
+    assert judge._parse_verdict("Neither answer is perfect, but Answer B is clearly better.") == 0.0
+    assert judge._parse_verdict("Although both are equal in length, Verdict: **A**") == 1.0
+    assert judge._parse_verdict("Answer: B") == 0.0
+
+    t_j = _mk({"type": "judge", "rubric": ["p0", "p1"]}, track="writing")
+    g_missing = judge.rubric_score(_FixedJudge('{"error": "rate limit"}'), t_j, "ans")
+    assert g_missing.score == 0.0 and "missing_rubric_keys" in g_missing.detail
+    g_padded = judge.rubric_score(_FixedJudge('{" 0 ": 1, " 1 ": 0}'), t_j, "ans")
+    assert g_padded.score == pytest.approx(0.5) and g_padded.passed is True
+
+
+def test_agent_loop_adversarial_args_utf8_and_timeout_clamping(tmp_path):
+    """Agent tools preserve Bangla UTF-8, reject bad JSON types without crashing, and clamp timeouts."""
+    bangla = "বাংলাদেশ রপ্তানি আয় ২০২৬"
+    obs_w, _ = _exec_tool(None, tmp_path, "write_file", {"path": "bn.txt", "content": bangla})
+    assert "wrote" in obs_w
+    obs_r, _ = _exec_tool(None, tmp_path, "read_file", {"path": "bn.txt"})
+    assert obs_r == bangla
+
+    for bad_call in (
+        ("read_file", {"path": ["not-a-str"]}),
+        ("write_file", {"path": 123, "content": "x"}),
+        ("run_python", {"code": "print(1)", "timeout_s": None}),
+        ("run_python", {"code": "print(1)", "timeout_s": -5}),
+        ("run_python", {"code": "print(1)", "timeout_s": True}),
+    ):
+        obs, sub = _exec_tool(None, tmp_path, bad_call[0], bad_call[1])
+        assert sub is None and obs.startswith("ERROR:")
+
+    # Excessive timeout_s is clamped to MAX_RUN_TIMEOUT_S
+    with patch("econ_eval.agent_loop.subprocess.run") as mock_run:
+        mock_run.return_value = SimpleNamespace(returncode=0, stdout="ok\n", stderr="")
+        obs, _ = _exec_tool(None, tmp_path, "run_python", {"code": "print(1)", "timeout_s": 999999})
+        assert "exit=0" in obs
+        assert mock_run.call_args.kwargs["timeout"] == MAX_RUN_TIMEOUT_S
+
+    with pytest.raises(ValueError, match="max_steps"):
+        run_agent(None, "prompt", tmp_path, max_steps=0)
+
+
+def test_adapters_adversarial_json_envelopes_and_error_handling(tmp_path, monkeypatch):
+    """Adapters survive routine-card prefaces, pretty JSON, null fields, malformed logs, and 401 fast-fail."""
+    pretty_agy = (
+        "ROUTINE CARD header\n"
+        '{\n  "status": "SUCCESS",\n  "response": "ANSWER: 42",\n'
+        '  "usage": {"input_tokens": null, "output_tokens": 7}\n}\n'
+        "trailing hook note\n"
+    )
+    assert agy_parse(pretty_agy)["response"] == "ANSWER: 42"
+    fake_agy = SimpleNamespace(returncode=0, stdout=pretty_agy, stderr="")
+    with patch("econ_eval.adapters.agy.subprocess.run", return_value=fake_agy):
+        comp = AgyAdapter().run("q")
+    assert comp.text == "ANSWER: 42" and comp.tokens_in == 0 and comp.tokens_out == 7
+
+    # Opus handles leading non-JSON card + null result error envelope without TypeError
+    prefaced_opus = 'ROUTINE CARD\n{"type": "result", "result": "ok", "usage": {"input_tokens": null, "output_tokens": 3}}'
+    assert opus_parse(prefaced_opus) == ("ok", {"input_tokens": None, "output_tokens": 3}, False)
+    null_err = json.dumps({"type": "result", "is_error": True, "result": None})
+    with (
+        patch("econ_eval.adapters.opus.subprocess.run",
+              return_value=SimpleNamespace(returncode=0, stdout=null_err, stderr="")),
+        patch("econ_eval.adapters.opus.time.sleep"),
+        pytest.raises(RuntimeError, match="api_error"),
+    ):
+        OpusAdapter().run("q")
+    with pytest.raises(json.JSONDecodeError):
+        opus_parse("null")
+
+    # Codex coerces null token counts cleanly
+    codex_out = (
+        json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "ok"}}) + "\n"
+        + json.dumps({"type": "turn.completed", "usage": {"input_tokens": None, "output_tokens": 5}}) + "\n"
+    )
+    with patch("econ_eval.adapters.codex.subprocess.run",
+               return_value=SimpleNamespace(returncode=0, stdout=codex_out, stderr="")):
+        c_codex = CodexAdapter().run("q")
+    assert c_codex.tokens_in == 0 and c_codex.tokens_out == 5
+
+    # Muse _session_usage skips truncated JSONL lines containing "model_completed"
+    sid = "test-sid-123"
+    sdir = tmp_path / "2026" / "12" / "25" / sid
+    sdir.mkdir(parents=True)
+    (sdir / "session.jsonl").write_text(
+        '{"payload":{"event":{"kind":"model_completed" TRUNCATED\n'
+        + json.dumps({"payload": {"event": {
+            "kind": "model_completed",
+            "model": "muse-spark-1.3-contributor",
+            "usage": {"input_tokens": 11, "output_tokens": 4, "reasoning_tokens": 2},
+        }}}) + "\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr("econ_eval.adapters.muse.SESSIONS", str(tmp_path))
+    usage, model = muse_session_usage(sid)
+    assert usage == {"input_tokens": 11, "output_tokens": 4, "reasoning_tokens": 2}
+    assert model == "muse-spark-1.3-contributor"
+
+    # OpenRouter fails fast on permanent 401 (no retries)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "bad-key")
+    req = httpx.Request("POST", "https://openrouter.ai/api/v1/chat/completions")
+    resp_401 = httpx.Response(401, request=req, text="unauthorized")
+    with (
+        patch("httpx.post", return_value=resp_401) as mock_post,
+        patch("econ_eval.adapters.openrouter.time.sleep") as mock_sleep,
+        pytest.raises(httpx.HTTPStatusError),
+    ):
+        OpenRouterAdapter("luna", "openai/gpt-5.6-luna").run("hi")
+    assert mock_post.call_count == 1
+    assert mock_sleep.call_count == 0
+
+
+def test_cli_runner_speed_validation_and_readme_matches_export_hf(tmp_path):
+    """CLI/runner/YAML/speed reject malformed inputs cleanly, and README tables match export_hf."""
+    empty_yaml = tmp_path / "empty.yaml"
+    empty_yaml.write_text("", encoding="utf-8")
+    with pytest.raises(TypeError, match="mapping"):
+        Task.from_yaml(empty_yaml)
+    missing_yaml = tmp_path / "missing.yaml"
+    missing_yaml.write_text("id: x\ntrack: quantitative\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="missing required"):
+        Task.from_yaml(missing_yaml)
+
+    t = _mk({"type": "numeric", "reference": 1.0})
+    with pytest.raises(ValueError, match="n must be"):
+        runner.run([t], {}, None, n=0, transcripts_path=tmp_path / "t.jsonl", db_path=tmp_path / "s.sqlite")
+    with pytest.raises(ValueError, match="unknown task id"):
+        runner.run([t], {}, None, n=1, transcripts_path=tmp_path / "t.jsonl",
+                   db_path=tmp_path / "s.sqlite", only_task="no-such-task")
+
+    assert cli_main(["eval", "-n", "0"]) == 2
+    assert cli_main(["eval", "--shard", "3/3"]) == 2
+    with pytest.raises(ValueError, match="model=seconds"):
+        _parse_bars("deepseek-flash")
+
+    # Verify every score and 95% CI in README.md Leaderboard A & B matches export_hf.py
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    tasks = export_hf.load_tasks()
+    srows = export_hf.score_rows(tasks)
+    orig20 = {r["task_id"] for r in srows if r["task_set"] == "original-20"}
+    fifty = {tk.id for tk in tasks if tk.track != "agent"}
+    board_a, _ = export_hf.leaderboard(export_hf.RUN_A_MODELS, "claude-opus-4-8", orig20)
+    board_b, _ = export_hf.leaderboard(export_hf.RUN_B_MODELS, "gpt-6-astra", fifty)
+
+    sec_a = readme.split("## Leaderboard\n", 1)[1].split("## Leaderboard B:", 1)[0]
+    sec_b = readme.split("## Leaderboard B:", 1)[1].split("## Which track", 1)[0]
+    for sec, board in ((sec_a, board_a), (sec_b, board_b)):
+        for row in board:
+            pat = re.compile(
+                rf"\|\s*{row['rank']}\s*\|\s*{re.escape(row['model'])}(?: \(V4\.1\))?\s*\|\s*"
+                rf"{row['score']:.3f}\s*\|\s*\[{row['ci_low']:.3f}, {row['ci_high']:.3f}\]"
+            )
+            assert pat.search(sec), f"README mismatch for {row['model']}: {row}"

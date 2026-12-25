@@ -14,10 +14,12 @@ import glob
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import time
 import uuid
+import weakref
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -65,7 +67,10 @@ def _session_usage(session_id: str) -> tuple[dict, str]:
                     served = m.group(1)
                 if '"model_completed"' not in line:
                     continue
-                ev = json.loads(line).get("payload", {}).get("event", {})
+                try:
+                    ev = json.loads(line).get("payload", {}).get("event", {})
+                except json.JSONDecodeError:
+                    continue
                 if ev.get("kind") != "model_completed":
                     continue
                 u = ev.get("usage", {}) or {}
@@ -98,6 +103,7 @@ class MuseAdapter:
     def _cwd(self) -> str:
         if self._workdir is None:
             self._workdir = tempfile.mkdtemp(prefix="econ-eval-muse-")
+            weakref.finalize(self, shutil.rmtree, self._workdir, True)
         return self._workdir
 
     def run(self, prompt: str) -> Completion:

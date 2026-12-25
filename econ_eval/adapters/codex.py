@@ -10,9 +10,11 @@ notional. Runs from an empty scratch directory with the default read-only sandbo
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import tempfile
 import time
+import weakref
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -55,6 +57,7 @@ class CodexAdapter:
     def _cwd(self) -> str:
         if self._workdir is None:
             self._workdir = tempfile.mkdtemp(prefix="econ-eval-codex-")
+            weakref.finalize(self, shutil.rmtree, self._workdir, True)
         return self._workdir
 
     def run(self, prompt: str) -> Completion:
@@ -82,8 +85,8 @@ class CodexAdapter:
                 if proc.returncode == 0 and text:
                     return Completion(
                         text=text,
-                        tokens_in=int(usage.get("input_tokens", 0)),
-                        tokens_out=int(usage.get("output_tokens", 0)),
+                        tokens_in=int(usage.get("input_tokens") or 0),
+                        tokens_out=int(usage.get("output_tokens") or 0),
                         latency_s=time.monotonic() - t0,
                         model=self.model,
                         raw={"usage": usage},

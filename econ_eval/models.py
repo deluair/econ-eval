@@ -44,21 +44,30 @@ class Task:
     files: str | None = None
 
     def __post_init__(self) -> None:
-        if not self.id or not self.id.strip():
+        if not isinstance(self.id, str) or not self.id.strip():
             raise ValueError("task id must be non-empty")
         if self.track not in VALID_TRACKS:
             raise ValueError(f"{self.id}: unknown track {self.track!r}")
+        if not isinstance(self.prompt, str) or not self.prompt.strip():
+            raise ValueError(f"{self.id}: prompt must be non-empty")
+        if not isinstance(self.grader, dict):
+            raise TypeError(f"{self.id}: grader must be a mapping")
         gtype = self.grader.get("type")
         if gtype not in VALID_GRADERS:
             raise ValueError(f"{self.id}: unknown grader type {gtype!r}")
-        if not self.source or not self.source.strip():
+        if not isinstance(self.source, str) or not self.source.strip():
             raise ValueError(f"{self.id}: a source (provenance) is required")
-        if self.samples < 1:
-            raise ValueError(f"{self.id}: samples must be >= 1, got {self.samples!r}")
+        if isinstance(self.samples, bool) or not isinstance(self.samples, int) or self.samples < 1:
+            raise ValueError(f"{self.id}: samples must be an int >= 1, got {self.samples!r}")
 
     @classmethod
     def from_yaml(cls, path: str | Path) -> Task:
         data = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise TypeError(f"{path}: task YAML must be a mapping, got {type(data).__name__}")
+        missing = [k for k in ("id", "track", "prompt", "grader", "source") if k not in data]
+        if missing:
+            raise ValueError(f"{path}: missing required task keys: {missing}")
         return cls(
             id=data["id"],
             track=data["track"],

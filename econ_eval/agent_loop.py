@@ -42,6 +42,7 @@ TOOL_FENCE = re.compile(r"```tool\s+(\S+)[^\S\n]*\n(.*?)```", re.DOTALL)
 FINAL_RE = re.compile(r"^\s*FINAL\b", re.MULTILINE)
 MAX_OBSERVATION = 4000
 RUN_TIMEOUT_S = 20
+MAX_RUN_TIMEOUT_S = 120
 
 SYSTEM = """\
 You are solving a task inside a sandboxed working directory. You can act \
@@ -129,25 +130,42 @@ def _exec_tool(adapter, workdir: Path, name: str, args: dict) -> tuple[str, Comp
     """
     try:
         if name == "read_file":
-            rel = str(args.get("path", args.get("_body", ""))).strip()
+            raw_path = args.get("path", args.get("_body", ""))
+            if not isinstance(raw_path, str):
+                return "ERROR: read_file `path:` must be a string", None
+            rel = raw_path.strip()
             if not rel:
                 return "ERROR: read_file needs `path:`", None
-            return _truncate(_safe_path(workdir, rel).read_text()), None
+            return _truncate(_safe_path(workdir, rel).read_text(encoding="utf-8")), None
         if name == "write_file":
-            rel = str(args.get("path", "")).strip()
+            raw_path = args.get("path", "")
+            if not isinstance(raw_path, str):
+                return "ERROR: write_file `path:` must be a string", None
+            rel = raw_path.strip()
             if not rel:
                 return "ERROR: write_file needs `path:` and `content:`", None
             if "content" not in args:
                 return "ERROR: write_file needs `content:`", None
             p = _safe_path(workdir, rel)
             p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_text(str(args["content"]))
+            p.write_text(str(args["content"]), encoding="utf-8")
             return f"wrote {p.stat().st_size} bytes to {rel}", None
         if name == "run_python":
-            timeout_s = int(args.get("timeout_s", RUN_TIMEOUT_S))
+            raw_to = args.get("timeout_s", RUN_TIMEOUT_S)
+            if isinstance(raw_to, bool):
+                return "ERROR: run_python `timeout_s` must be a positive integer", None
+            try:
+                timeout_s = int(raw_to)
+            except (TypeError, ValueError):
+                return f"ERROR: invalid timeout_s {raw_to!r}", None
+            if timeout_s < 1:
+                return f"ERROR: timeout_s must be >= 1, got {timeout_s}", None
+            timeout_s = min(timeout_s, MAX_RUN_TIMEOUT_S)
             cleanup_target: Path | None = None
             if args.get("path"):
-                target = _safe_path(workdir, str(args["path"]).strip())
+                if not isinstance(args["path"], str):
+                    return "ERROR: run_python `path:` must be a string", None
+                target = _safe_path(workdir, args["path"].strip())
                 if not target.exists():
                     return f"ERROR: no such file: {args['path']}", None
                 cmd = [sys.executable, str(target)]
@@ -187,7 +205,7 @@ def _exec_tool(adapter, workdir: Path, name: str, args: dict) -> tuple[str, Comp
             sub = adapter.run(subprompt)
             return _truncate(sub.text), sub
         return f"ERROR: unknown tool {name!r} (want read_file, write_file, run_python, delegate)", None
-    except ValueError as e:
+    except (ValueError, TypeError) as e:
         return f"ERROR: {e}", None
     except OSError as e:
         return f"ERROR: {e}", None
@@ -195,6 +213,8 @@ def _exec_tool(adapter, workdir: Path, name: str, args: dict) -> tuple[str, Comp
 
 def run_agent(adapter, prompt: str, workdir, max_steps: int = 12) -> Completion:
     """Run the tool loop and return a Completion with summed usage."""
+    if isinstance(max_steps, bool) or max_steps < 1:
+        raise ValueError(f"max_steps must be >= 1, got {max_steps!r}")
     workdir = Path(workdir)
     workdir.mkdir(parents=True, exist_ok=True)
 

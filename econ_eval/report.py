@@ -240,8 +240,8 @@ def build_report(db_path: Path, out_md: Path, out_png: Path,
     else:
         ys = list(range(len(ranked)))
         pts = [overall_means[m] for m in ranked]
-        lo_err = [overall_means[m] - overall_ci[m][0] for m in ranked]
-        hi_err = [overall_ci[m][1] - overall_means[m] for m in ranked]
+        lo_err = [max(0.0, overall_means[m] - overall_ci[m][0]) for m in ranked]
+        hi_err = [max(0.0, overall_ci[m][1] - overall_means[m]) for m in ranked]
         ax.errorbar(pts, ys, xerr=[lo_err, hi_err], fmt="o", capsize=3)
         ax.set_yticks(ys)
         ax.set_yticklabels([m.split("/")[-1] for m in ranked], fontsize=8)

@@ -11,9 +11,11 @@ text-only, so no tool permissions are needed.
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import tempfile
 import time
+import weakref
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -41,6 +43,7 @@ class AgyAdapter:
     def _cwd(self) -> str:
         if self._workdir is None:
             self._workdir = tempfile.mkdtemp(prefix="econ-eval-agy-")
+            weakref.finalize(self, shutil.rmtree, self._workdir, True)
         return self._workdir
 
     def run(self, prompt: str) -> Completion:
@@ -67,29 +70,45 @@ class AgyAdapter:
                 # A 503 "No capacity" comes back as status ERROR with the text still filled;
                 # treat anything but SUCCESS as a failed attempt.
                 if proc.returncode == 0 and data.get("status") == "SUCCESS":
-                    usage = data.get("usage", {}) or {}
+                    usage = data.get("usage") or {}
                     return Completion(
-                        text=data.get("response", "") or "",
-                        tokens_in=int(usage.get("input_tokens", 0)),
-                        tokens_out=int(usage.get("output_tokens", 0)),
+                        text=str(data.get("response") or ""),
+                        tokens_in=int(usage.get("input_tokens") or 0),
+                        tokens_out=int(usage.get("output_tokens") or 0),
                         latency_s=time.monotonic() - t0,
                         model=self.model,
                         raw={"usage": usage, "conversation_id": data.get("conversation_id")},
                     )
-                err = data.get("error") or proc.stderr[:500] or f"exit {proc.returncode}"
+                err = str(data.get("error") or proc.stderr[:500] or f"exit {proc.returncode}")
             if attempt < RETRIES - 1:
                 time.sleep(15 * (attempt + 1))
         raise RuntimeError(f"agy failed after {RETRIES} attempts: {err}")
 
 
 def _parse(stdout: str) -> dict:
+    """Extract the agy JSON envelope even with leading/trailing hook text or pretty-printed JSON."""
     s = stdout.strip()
     if not s:
         return {}
-    # the routine-card hook may print text above the JSON object; take the last object
-    start = s.rfind("\n{")
-    s = s[start + 1:] if start >= 0 else s
-    try:
-        return json.loads(s)
-    except json.JSONDecodeError:
+    decoder = json.JSONDecoder()
+    objs: list[dict] = []
+    idx = 0
+    n = len(s)
+    while idx < n:
+        pos = s.find("{", idx)
+        if pos == -1:
+            break
+        try:
+            obj, end = decoder.raw_decode(s, pos)
+        except json.JSONDecodeError:
+            idx = pos + 1
+            continue
+        if isinstance(obj, dict):
+            objs.append(obj)
+        idx = max(end, pos + 1)
+    if not objs:
         return {}
+    for obj in reversed(objs):
+        if "status" in obj or "response" in obj:
+            return obj
+    return objs[-1]

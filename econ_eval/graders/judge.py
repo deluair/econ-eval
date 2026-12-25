@@ -33,7 +33,10 @@ ANSWER B:
 """
 
 _EXACT_VERDICT = re.compile(r"^[\s*_`'\"]*(A|B|TIE)[\s*_`'\".,!]*$", re.IGNORECASE)
-_ANSWER_VERDICT = re.compile(r"\b(?:answer\s+|verdict\s*[:=]\s*)(A|B|TIE)\b", re.IGNORECASE)
+_ANSWER_VERDICT = re.compile(
+    r"\b(?:answer|verdict|winner|choice)[*_`]*\s*(?:[:=]\s*|\s+)[*_`'\"]*(A|B|TIE)\b",
+    re.IGNORECASE,
+)
 _TIE_WORD = re.compile(r"\b(tie|tied|equal|draw|neither)\b", re.IGNORECASE)
 
 
@@ -84,10 +87,13 @@ def rubric_score(judge, task: Task, text: str) -> Grade:
     scores = _parse_json(out)
     if scores is None:
         return Grade(0.0, False, f"0/{len(points)} rubric points (judge_parse_error)")
+    norm = {str(k).strip(): v for k, v in scores.items()}
+    if points and not any(str(i) in norm for i in range(len(points))):
+        return Grade(0.0, False, f"0/{len(points)} rubric points (missing_rubric_keys)")
     hits = sum(
         1
         for i in range(len(points))
-        if _score_bit(scores.get(str(i), scores.get(i, 0))) == 1
+        if _score_bit(norm.get(str(i), 0)) == 1
     )
     frac = hits / len(points) if points else 0.0
     return Grade(frac, frac >= 0.5, f"{hits}/{len(points)} rubric points")
@@ -105,12 +111,13 @@ def _parse_verdict(raw: str) -> float:
         if m:
             tok = m.group(1).upper()
             return 1.0 if tok == "A" else (0.0 if tok == "B" else 0.5)
-    if _TIE_WORD.search(cleaned):
-        return 0.5
+    # Explicit labeled verdicts ("Verdict: A", "Answer: **B**") take precedence over prose words.
     m_ans = list(_ANSWER_VERDICT.finditer(cleaned))
     if m_ans:
         tok = m_ans[-1].group(1).upper()
         return 1.0 if tok == "A" else (0.0 if tok == "B" else 0.5)
+    if _TIE_WORD.search(cleaned):
+        return 0.5
     return 0.5
 
 

@@ -8,8 +8,9 @@ from econ_eval.models import Grade, Task
 
 _NUM = re.compile(r"[-+]?(?:\d+(?:,\d+)*(?:\.\d+)?|\.\d+)(?:[eE][-+]?\d+)?")
 _ANSWER_LABEL = re.compile(r"\banswer[*_`]*\s*[:=]\s*(.*)$", re.IGNORECASE)
-_SIGNED_CURRENCY = re.compile(r"([+-])\s*[$€£¥৳]\s*(?=[\d.])")
-_UNICODE_MINUS = re.compile(r"[\u2212\u2013]\s*(?=[\d.$€£¥৳])")
+_CURRENCY_PREFIX = r"(?:[$€£¥৳₹]|(?:USD|BDT|EUR|GBP|Tk\.?)\s+)"
+_SIGNED_CURRENCY = re.compile(rf"([+-])\s*{_CURRENCY_PREFIX}\s*(?=[\d.])", re.IGNORECASE)
+_UNICODE_MINUS = re.compile(rf"[\u2212\u2013\ufe63\uff0d]\s*(?=[\d.]|{_CURRENCY_PREFIX})", re.IGNORECASE)
 
 
 def _normalize_numeric_text(text: str) -> str:
@@ -39,6 +40,9 @@ def extract_number(text: str) -> float | None:
                 val = _to_float(m[-1])
                 if val is not None:
                     return val
+                # Explicit ANSWER: line carried a non-finite overflow token (e.g. 1e999):
+                # do not fall back to unrelated earlier numbers in the completion.
+                return None
     # Second pass: fallback line mentioning "answer" without explicit delimiter.
     for line in reversed(lines):
         if "answer" in line.lower():
@@ -62,6 +66,8 @@ def relative_error(got: float, ref: float) -> float:
 
 def grade(task: Task, text: str) -> Grade:
     ref = float(task.grader["reference"])
+    if not math.isfinite(ref):
+        raise ValueError(f"reference must be finite, got {ref!r}")
     tol_pct = float(task.grader.get("tolerance_pct", 0.5))
     if tol_pct < 0 or not math.isfinite(tol_pct):
         raise ValueError(f"tolerance_pct must be finite and non-negative, got {tol_pct!r}")

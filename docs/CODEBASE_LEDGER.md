@@ -149,6 +149,27 @@ any audit; write findings back here, dated.
      so every published report matches the audited IEEE-754 tie fix; corrected `gemini-3.8-flash`
      / `gpt-6-astra` input-token stats in docs and Leaderboard B sample-count text in
      `hf_space_template.html`; resolved all 60 `C408` lints in `scripts/gen_tasks_2026_09_15.py`.
+  6. **Deep hardening & adversarial audit (`2026-12-25`, Wave 6A)**:
+     - Fixed confirmed IEEE-754 zero-variance bootstrap mismatch (`[[0.1]*7]`, `[[0.7]*7]`) where
+       compensated `math.fsum` diverged from `np.mean` by 1 ULP and crashed `report.py`
+       `ax.errorbar` with negative `xerr` on subscription-only plots; clamped errorbar widths in
+       `report.py` and added exact zero-variance short-circuit + compensated `paired_diff_ci`
+       point estimate in `stats.py`.
+     - Hardened `stats.py` against 0D/2D inputs, negative/`NaN` `tie_tol`/`ceiling_tol`,
+       `NaN` in `task_discrimination`/`cohens_kappa`, and negative/`NaN` latencies/bars.
+     - Hardened graders (`numeric.py`, `artifact.py`, `code_exec.py`, `judge.py`): signed ISO
+       currency prefixes (`-USD`, `-BDT`, `-Tk.`, `-₹`), eager non-finite reference validation,
+       `ANSWER:` float-overflow non-fallback, Python fence metadata stripping, labeled pairwise
+       verdict precedence over prose tie words, and `(missing_rubric_keys)` detection.
+     - Hardened `agent_loop.py` (explicit UTF-8 I/O, strict `timeout_s` validation & clamping to
+       120s, non-string path guards, `max_steps >= 1`), adapters (`agy` `raw_decode` multi-line
+       JSON parsing, `opus` null-result/preface guards, `codex`/`agy`/`opus` null-token coercion,
+       `muse` malformed JSONL resilience, `openrouter` 4xx fast-fail + invalid-JSON retry, temp
+       workdir finalizer cleanup), CLI/runner/YAML validation, and `scripts/{export_hf,regrade_judge,speed}.py`
+       (UTF-8 I/O, `</` HTML-script escaping, connection cleanup, `--check` validation).
+     - Reconciled 3 Board A half-thousandth rounding rows (`0.993`/`0.935`/`0.900`) between
+       `README.md` and `scripts/export_hf.py`, added verified `2026-12-25` primary-source
+       baselines & BibTeX block to `README.md`, and expanded the suite from 128 to 136 tests.
 
 - 2026-10-15: Muse Wonder 1.0 added to Leaderboard B (run 2026-10-13, 2 samples
   per task, Astra judge, all 38 judge rows per model stamped `astra-judge`).

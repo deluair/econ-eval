@@ -96,7 +96,7 @@ def task_rows(tasks: list[Task]) -> list[dict]:
         fdir = ROOT / "tasks" / "files" / t.id
         if fdir.is_dir():
             for f in sorted(fdir.iterdir()):
-                files.append({"name": f.name, "content": f.read_text()})
+                files.append({"name": f.name, "content": f.read_text(encoding="utf-8")})
         rows.append({
             "id": t.id,
             "track": t.track,
@@ -119,28 +119,31 @@ def score_rows(tasks: list[Task]) -> list[dict]:
     gtype = {t.id: t.grader.get("type") for t in tasks}
     con = sqlite3.connect(DB)
     con.row_factory = sqlite3.Row
-    orig20 = {r[0] for r in con.execute(
-        "SELECT DISTINCT task_id FROM scores WHERE model='claude-opus-4-8'")}
-    assert len(orig20) == 20, len(orig20)
-    rows = []
-    for r in con.execute("SELECT * FROM scores ORDER BY model, task_id, idx"):
-        d = dict(r)
-        if d["task_id"] not in gtype:
-            raise SystemExit(f"score row for unknown task {d['task_id']}")
-        judged = gtype[d["task_id"]] == "judge"
-        if not judged:
-            judge = "deterministic"
-        elif d["detail"].startswith(OPUS5_PREFIX):
-            judge = "claude-opus-5"
-        elif d["model"] in RUN_B_MODELS:
-            judge = "gpt-6-astra"
-        else:
-            raise SystemExit(f"unlabelled judge row {d['model']} {d['task_id']} {d['idx']}")
-        d["judge"] = judge
-        d["task_set"] = ("original-20" if d["task_id"] in orig20
-                         else "agent-pilot" if d["track"] == "agent" else "daily-work-30")
-        rows.append(d)
-    con.close()
+    try:
+        orig20 = {r[0] for r in con.execute(
+            "SELECT DISTINCT task_id FROM scores WHERE model='claude-opus-4-8'")}
+        assert len(orig20) == 20, len(orig20)
+        rows = []
+        for r in con.execute("SELECT * FROM scores ORDER BY model, task_id, idx"):
+            d = dict(r)
+            if d["task_id"] not in gtype:
+                raise SystemExit(f"score row for unknown task {d['task_id']}")
+            judged = gtype[d["task_id"]] == "judge"
+            detail = d.get("detail") or ""
+            if not judged:
+                judge = "deterministic"
+            elif detail.startswith(OPUS5_PREFIX):
+                judge = "claude-opus-5"
+            elif d["model"] in RUN_B_MODELS:
+                judge = "gpt-6-astra"
+            else:
+                raise SystemExit(f"unlabelled judge row {d['model']} {d['task_id']} {d['idx']}")
+            d["judge"] = judge
+            d["task_set"] = ("original-20" if d["task_id"] in orig20
+                             else "agent-pilot" if d["track"] == "agent" else "daily-work-30")
+            rows.append(d)
+    finally:
+        con.close()
     return rows
 
 
@@ -152,8 +155,10 @@ def _load_tasks(models: list[str], task_ids: set[str]):
     m_q, t_q = ",".join("?" * len(models)), ",".join("?" * len(TRACKS))
     q = ("SELECT task_id, track, model, score, passed, tokens_in, tokens_out FROM scores "
          f"WHERE model IN ({m_q}) AND track IN ({t_q})")
-    rows = con.execute(q, (*models, *TRACKS)).fetchall()
-    con.close()
+    try:
+        rows = con.execute(q, (*models, *TRACKS)).fetchall()
+    finally:
+        con.close()
     scores: dict = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
     cost = defaultdict(float)
     correct = defaultdict(int)
@@ -262,7 +267,7 @@ def collect_transcripts(dirs: list[Path], current: dict) -> list[dict]:
     for d in dirs:
         files += sorted(d.glob("transcripts-*.jsonl"))
     for f in files:
-        for line in f.read_text().splitlines():
+        for line in f.read_text(encoding="utf-8").splitlines():
             line = line.strip()
             if not line:
                 continue
@@ -328,7 +333,11 @@ def tracks_md(tracks: list[dict], present: list[str]) -> str:
 def dataset_card(ctx: dict) -> str:
     A, B = ctx["A"], ctx["B"]
     a_top, a_ref = A[0], next(r for r in A if r["model"] == "claude-opus-4-8")
-    ratio = a_ref["cost_per_correct_usd"] / a_top["cost_per_correct_usd"]
+    ratio = (
+        a_ref["cost_per_correct_usd"] / a_top["cost_per_correct_usd"]
+        if a_top["cost_per_correct_usd"] > 0
+        else float("nan")
+    )
     n_tasks, n_scores, n_tx = ctx["n_tasks"], ctx["n_scores"], ctx["n_transcripts"]
     tracks_a = [tr for tr in TRACKS if any(t[tr] is not None for t in ctx["TA"])]
     tracks_b = [tr for tr in TRACKS if any(t[tr] is not None for t in ctx["TB"])]
@@ -551,12 +560,12 @@ def main() -> None:
 
     tasks = load_tasks()
     trows = task_rows(tasks)
-    with (out_ds / "tasks.jsonl").open("w") as f:
+    with (out_ds / "tasks.jsonl").open("w", encoding="utf-8") as f:
         for r in trows:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
 
     srows = score_rows(tasks)
-    with (out_ds / "scores.csv").open("w", newline="") as f:
+    with (out_ds / "scores.csv").open("w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=list(srows[0].keys()))
         w.writeheader()
         w.writerows(srows)
@@ -568,7 +577,7 @@ def main() -> None:
     B, TB = leaderboard(RUN_B_MODELS, "gpt-6-astra", fifty)
     for name, table in (("leaderboard_20task", A), ("leaderboard_50task", B),
                         ("tracks_20task", TA), ("tracks_50task", TB)):
-        with (out_ds / f"{name}.csv").open("w", newline="") as f:
+        with (out_ds / f"{name}.csv").open("w", newline="", encoding="utf-8") as f:
             w = csv.DictWriter(f, fieldnames=list(table[0].keys()))
             w.writeheader()
             w.writerows(table)
@@ -577,7 +586,7 @@ def main() -> None:
     current = {(r["model"], r["task_id"], r["idx"]): (r["score"], bool(r["passed"]), r["detail"])
                for r in srows}
     tx = collect_transcripts(tx_dirs, current)
-    with (out_ds / "transcripts.jsonl").open("w") as f:
+    with (out_ds / "transcripts.jsonl").open("w", encoding="utf-8") as f:
         for r in tx:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
 
@@ -592,7 +601,7 @@ def main() -> None:
     ctx = {"A": A, "B": B, "TA": TA, "TB": TB, "n_tasks": len(trows),
            "n_scores": len(srows), "n_transcripts": len(tx),
            "today": datetime.now(UTC).date().isoformat(), "commit": commit}
-    (out_ds / "README.md").write_text(dataset_card(ctx))
+    (out_ds / "README.md").write_text(dataset_card(ctx), encoding="utf-8")
 
     data = {"generated": ctx["today"], "commit": commit, "dataset": HF_DATASET,
             "github": GITHUB, "runA": {"date": RUN_A_DATE, "overall": A, "tracks": TA,
@@ -600,10 +609,11 @@ def main() -> None:
             "runB": {"date": RUN_B_DATE, "overall": B, "tracks": TB,
                      "trackNames": [t for t in TRACKS if any(x[t] is not None for x in TB)]},
             "nScores": len(srows), "nTasks": len(trows), "nTranscripts": len(tx)}
-    template = (ROOT / "scripts" / "hf_space_template.html").read_text()
+    template = (ROOT / "scripts" / "hf_space_template.html").read_text(encoding="utf-8")
+    embedded = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
     (out_sp / "index.html").write_text(
-        template.replace("__DATA__", json.dumps(data, ensure_ascii=False)))
-    (out_sp / "README.md").write_text(space_card())
+        template.replace("__DATA__", embedded), encoding="utf-8")
+    (out_sp / "README.md").write_text(space_card(), encoding="utf-8")
 
     print(f"tasks {len(trows)}  scores {len(srows)}  transcripts {len(tx)}")
     for r in A:

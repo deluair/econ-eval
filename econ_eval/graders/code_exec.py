@@ -10,6 +10,10 @@ from pathlib import Path
 from econ_eval.models import Grade, Task
 
 _INFO_TAG = re.compile(r"^[A-Za-z0-9_+-]*$")
+_PYTHON_INFO_META = re.compile(
+    r"^(python3?|py)(?:[\s:]+(?:(?:title|filename|file)=)?[A-Za-z0-9_./\"'-]+)+$",
+    re.IGNORECASE,
+)
 _PYTHON_TAGS = {"python", "python3", "py"}
 
 
@@ -25,9 +29,15 @@ def _extract_code(text: str) -> str:
             body = raw
             if "\n" in raw:
                 first, rest = raw.split("\n", 1)
-                if _INFO_TAG.fullmatch(first.strip()):
-                    tag = first.strip().lower()
+                first_s = first.strip()
+                if _INFO_TAG.fullmatch(first_s):
+                    tag = first_s.lower()
                     body = rest
+                else:
+                    meta = _PYTHON_INFO_META.fullmatch(first_s)
+                    if meta:
+                        tag = meta.group(1).lower()
+                        body = rest
             all_blocks.append(body)
             if tag in _PYTHON_TAGS:
                 py_blocks.append(body)
@@ -41,6 +51,8 @@ def grade(task: Task, text: str) -> Grade:
     code = _extract_code(text)
     assertions = task.grader.get("assertions", "")
     timeout_s = int(task.grader.get("timeout_s", 20))
+    if timeout_s < 1:
+        raise ValueError(f"timeout_s must be >= 1, got {timeout_s!r}")
     script = code + "\n\n# --- task assertions ---\n" + assertions + "\n"
     with tempfile.TemporaryDirectory() as d:
         p = Path(d) / "candidate.py"

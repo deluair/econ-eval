@@ -30,20 +30,24 @@ leaderboard at [huggingface.co/spaces/deluair/econ-eval](https://huggingface.co/
 
 | # | model | score | 95% CI | total cost | cost per correct | vs Opus (sign p / Holm p) |
 |---|---|---|---|---|---|---|
-| 1 | deepseek-flash (V4.1) | 0.992 | [0.975, 1.000] | $0.0803 | $0.000803 | tied (p=0.375 / 1.000) |
+| 1 | deepseek-flash (V4.1) | 0.993 | [0.975, 1.000] | $0.0803 | $0.000803 | tied (p=0.375 / 1.000) |
 | 2 | claude-opus-4-8 | 0.979 | [0.951, 0.997] | $7.8015 | $0.078015 | reference |
 | 3 | moonshotai/kimi-k3 | 0.975 | [0.949, 0.996] | $2.5008 | $0.025008 | tied (p=1.000 / 1.000) |
 | 4 | muse-spark-1.3-contributor | 0.972 | [0.930, 1.000] | $0.5977 | $0.006099 | tied (p=0.727 / 1.000) |
 | 5 | google/gemini-3.6-flash | 0.956 | [0.918, 0.988] | $1.1091 | $0.011091 | tied (p=0.125 / 0.625) |
 | 6 | openai/gpt-5.6-luna | 0.947 | [0.905, 0.984] | $0.0257 | $0.000257 | tied (p=0.125 / 0.625) |
 | 7 | x-ai/grok-4.5 | 0.940 | [0.895, 0.980] | $0.4953 | $0.004953 | loses (p=0.016 / 0.109) |
-| 8 | deepseek/deepseek-v4-flash-0731 | 0.934 | [0.889, 0.975] | $0.0332 | $0.000332 | loses (p=0.008 / 0.062) |
+| 8 | deepseek/deepseek-v4-flash-0731 | 0.935 | [0.889, 0.975] | $0.0332 | $0.000332 | loses (p=0.008 / 0.062) |
 | 9 | minimax/minimax-m3 | 0.922 | [0.866, 0.969] | $0.1974 | $0.002035 | loses (p=0.004 / 0.035) |
-| 10 | nvidia/nemotron-3-ultra-550b-a55b | 0.899 | [0.809, 0.973] | $0.2210 | $0.002377 | loses (p=0.031 / 0.188) |
+| 10 | nvidia/nemotron-3-ultra-550b-a55b | 0.900 | [0.809, 0.973] | $0.2210 | $0.002377 | loses (p=0.031 / 0.188) |
 | 11 | glm-5.2 | 0.873 | [0.761, 0.949] | $0.0388 | $0.000408 | loses (p=0.002 / 0.021) |
 | 12 | meta-llama/llama-4-maverick | 0.864 | [0.783, 0.934] | $0.0139 | $0.000143 | loses (p=0.002 / 0.021) |
 
-Score is the mean over 20 tasks of each task's mean over 5 samples. Cost covers
+Score is the mean over 20 tasks of each task's compensated mean (`math.fsum`)
+over 5 samples (matching `scripts/export_hf.py`; exact half-thousandths such as
+`397/400 = 0.9925`, `1869/2000 = 0.9345`, and `1799/2000 = 0.8995` round to
+`0.993`, `0.935`, and `0.900`, differing by 0.001 from the pre-audit `np.mean`
+snapshot in `results/report-2026-09-10.md`). Cost covers
 all 100 completions per model. "vs Opus" reports the exact two-sided binomial
 sign test on per-task means (alpha = 0.05) alongside the Holm-Bonferroni
 FWER-adjusted p-value across the 11 simultaneous comparisons. Six models lose
@@ -55,8 +59,9 @@ contrast for `gpt-5.6-luna` ($\Delta = -0.032$, 95% CI $[-0.066, -0.003]$,
 losses carry larger score gaps.
 
 **The headline (2026-09-10): DeepSeek V4.1 Flash, on its release day, is the
-first model to outscore Opus 4.8 on this suite, 0.992 to 0.979, at 1/97th the
-cost per correct answer.** It is perfect on all three non-writing tracks and
+first model to outscore Opus 4.8 on this suite, 0.993 (exact 0.9925) to 0.979
+(exact 0.9785), at 1/97th the cost per correct answer.** It is perfect on all
+three non-writing tracks and
 tops the writing track. It beats Opus on four of the five tasks where they
 differ and loses one (the Bangla op-ed, 0.90 vs 0.95), which with 20 tasks does
 not clear significance (p = 0.375, $\Delta = +0.014$, 95% CI $[-0.008, +0.039]$):
@@ -72,7 +77,7 @@ places fourth at 0.972. It tops the writing track (0.980) and is the only model
 perfect on both Bangla tasks, but it is an agent, not a bare completion: twice
 it ran its own verification and appended the output to code it was told to
 return alone, and the grader scored both samples as failures. Without those two
-format slips it would sit at 0.992, level with DeepSeek.
+format slips it would sit at 0.993 (exact 0.9925), level with DeepSeek.
 
 The cost column is not like for like, and correcting it does not change the
 conclusion. Opus runs through the `claude` CLI, so its `input_tokens` carry the
@@ -498,13 +503,46 @@ Leaderboard B) as the latter.
   Management Science; Adrian, Crump & Moench (2013), *Pricing the Term
   Structure with Linear Regressions*, Journal of Financial Economics (NY Fed
   ACM series); Basel Committee on Banking Supervision (Basel III CET1); Board of
-  Governors of the Federal Reserve System, OCC & FDIC (2026), **SR 26-2**:
-  *Revised Guidance on Model Risk Management* (issued April 17, 2026;
-  superseding SR 11-7 and SR 21-8).
+  Governors of the Federal Reserve System, OCC & FDIC (2026),
+  [**SR 26-2**](https://www.federalreserve.gov/supervisionreg/srletters/SR2602.htm):
+  *Revised Guidance on Model Risk Management* (issued `2026-04-17`, checked
+  `2026-12-25`; [12-page attachment PDF](https://www.federalreserve.gov/supervisionreg/srletters/SR2602a1.pdf);
+  superseding SR 11-7 and SR 21-8 for institutions above $30B in assets).
 - **Statistical inference**: Wilcoxon (1945), *Individual Comparisons by
   Ranking Methods*, Biometrics Bulletin; Holm (1979), *A Simple Sequentially
   Rejective Multiple Test Procedure*, Scandinavian Journal of Statistics;
   Benjamini & Hochberg (1995), *Controlling the False Discovery Rate*, JRSS-B.
+
+### Live Primary-Source Baselines for Post-Cutoff Task Waves (Checked `2026-12-25`)
+
+Existing tasks remain frozen on their original vintages (BACI 2013/2022/2023 and
+NY Fed ACM `2026-07-31`) so all 2,497 cached rows in `results/scores.sqlite` stay
+reproducible. The next append-only task wave targets post-cutoff primary
+releases verified on `2026-12-25`, directly exercising real-world reconciliation
+traps across trade, banking, and macro tracks:
+
+| domain | latest verified primary baseline (checked `2026-12-25`) | primary source |
+|---|---|---|
+| Bangladesh merchandise & RMG exports | FY25–26 `$48,001.91M` (`-0.58%` YoY; RMG `$38,701.15M`, `80.62%`); Jul–Nov FY26–27 `$21,092.14M` (`+5.31%` YoY; RMG `$16,874.86M`, `80.01%`; US `$4,118.74M`, UK `$2,062.36M` ahead of Germany `$1,931.05M`; `BL` deemed-export pseudo-country `$896.15M`) | [EPB FY26 XLSX](https://objectstorage.ap-dcc-gazipur-1.oraclecloud15.com/n/axvjbnqprylg/b/V2Ministry/o/office-epb/2026/6/b558330b-17ed-46d1-927a-61858d3859bc.xlsx) · [EPB Nov 2026 XLSX](https://objectstorage.ap-dcc-gazipur-1.oraclecloud15.com/n/axvjbnqprylg/b/V2Ministry/o/office-epb/2026/11/6a78f529-3b93-4726-8cbe-e59fe4764d0d.xlsx) · [EPB Country XLSX](https://objectstorage.ap-dcc-gazipur-1.oraclecloud15.com/n/axvjbnqprylg/b/V2Ministry/o/office-epb/2026/11/c8dd970d-6140-48a0-999d-dbbf38b1c9d5.xlsx) |
+| Bangladesh monetary, banking & FX | 15th MPC cut Repo `9.50% -> 9.00%` (eff. `2027-01-03`, released `2026-12-23`); banking gross NPL `33.80%` / net `16.12%` (end-Sep 2026); private credit `+4.48%` vs public `+33.42%` YoY (Oct 2026); interbank USD/BDT WAR `124.9100` (`2026-12-24`); Jul–Nov FY27 remittances `$14,411.91M` (`+10.54%` YoY; FY26 `$35,589.39M`) | [BB MPC Press Release](https://www.bb.org.bd/mediaroom/press_release/press/pr14456_20261223.pdf) · [BB Weekly Selected Indicators](https://www.bb.org.bd/pub/weekly/selectedindi/wk_selectedindi_dec2026_tqcapw.pdf) · [BB FX Sheet](https://www.bb.org.bd/econdata/exchange_rate/exchange_rate_24_12_2026.pdf) · [BB Remittances](https://www.bb.org.bd/en/index.php/econdata/wageremitance) |
+| Bangladesh inflation & real wages | Nov 2026 headline CPI `7.97%` YoY (Food `6.44%`, Non-Food `9.26%`) vs WRI general wage growth `7.71%` (`-0.26 pp` nominal gap; Fisher real wage `-0.24%`) | [BBS CPI/WRI Nov 2026 XLSX](https://objectstorage.ap-dcc-gazipur-1.oraclecloud15.com/n/axvjbnqprylg/b/V2Ministry/o/office-bbs/2026/11/9509f164-ba97-481b-9c7e-1dcaf5d35f3d.xlsx) |
+| U.S. rates, banking & trade policy | 10Y Treasury `DGS10` `5.02%` (`2026-12-22`); FDIC Q3 2026 unrealized securities losses `$486.030B` (AFS `$190.484B` + HTM `$295.547B`) & 7 YTD 2026 bank failures (`$7.364B` assets); USTR Sec. 301 Bangladesh `10%` duty (eff. `2026-07-24`) & Dec 3 proposed `18%–20%` excess-capacity action | [FRED DGS10](https://fred.stlouisfed.org/series/DGS10) · [FDIC Q3 2026 QBP PDF](https://www.fdic.gov/quarterly-banking-profile/quarterly-banking-profile-third-quarter-2026.pdf) · [91 FR 47318](https://www.federalregister.gov/documents/2026/07/28/2026-15181/notice-of-actions-in-section-301-investigations-of-acts-policies-and-practices-of-various-economies) · [91 FR 78704](https://www.federalregister.gov/documents/2026/12/03/2026-24548/notice-of-determination-and-request-for-comments-concerning-proposed-action-in-the-section-301) |
+
+## Architecture
+
+```text
+econ_eval/
+  adapters/      # CLI & API adapters (Claude, Codex, agy, Muse, z.ai/DeepSeek, OpenRouter)
+  graders/       # deterministic (numeric, exact, code_exec, artifact) + rubric/pairwise judge
+  agent_loop.py  # sandboxed read/write/run_python/delegate loop for the agent track
+  runner.py      # resumable SQLite-cached execution + per-sample JSONL transcripts
+  stats.py       # compensated means, hierarchical bootstrap, sign/Wilcoxon, Holm/BH, kappa
+  report.py      # markdown leaderboards + matplotlib quality-vs-cost / CI plots
+tasks/           # 54 append-only YAML tasks + tasks/files/<id>/ seed fixtures
+scripts/         # verify.sh (local CI), export_hf.py, regrade_judge.py, speed.py, reference builders
+results/         # scores.sqlite (2,497 rows), dated reports & plots
+tests/           # 136 offline unit, statistical & mathematical-invariant tests
+```
 
 ## Setup
 
@@ -526,7 +564,7 @@ make probe    # confirm every contestant and the judge are reachable
 make dry      # print task and call counts, no model calls
 make eval     # all tasks x all models x N=5, graded and cached
 make report   # results/report-<date>.md plus the quality-vs-cost plot
-make test     # 128 unit & mathematical-invariant tests, no live calls
+make test     # 136 unit & mathematical-invariant tests, no live calls
 make verify   # full local-CI gate: hygiene, ruff, pytest, offline HF export check
 bash scripts/verify.sh
 
@@ -586,5 +624,16 @@ One YAML per task in `tasks/`. Required: `id`, `track`, `prompt`, `grader`,
 `source`. The loader validates track and grader type and rejects a task with no
 source. Quantitative references come from `scripts/build_references.py` against
 primary data, never from a model and never from memory. See
-`docs/CODEBASE_LEDGER.md` for conventions and known quirks, and
-`docs/superpowers/specs/` for the original design.
+[`docs/CODEBASE_LEDGER.md`](docs/CODEBASE_LEDGER.md) for conventions and known quirks, and
+[`docs/superpowers/specs/2026-06-22-econ-eval-design.md`](docs/superpowers/specs/2026-06-22-econ-eval-design.md) for the original design.
+
+## Citation
+
+```bibtex
+@misc{econeval2026,
+  author = {Hossen, Md Deluair},
+  title  = {econ-eval: an economist's benchmark for cheap and frontier LLMs},
+  year   = {2026},
+  url    = {https://github.com/deluair/econ-eval}
+}
+```

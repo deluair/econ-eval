@@ -20,12 +20,34 @@ MODEL = "claude-opus-4-8"
 RETRIES = 3
 
 
+def _load_envelope(stdout: str) -> object:
+    s = stdout.strip()
+    if not s:
+        raise json.JSONDecodeError("empty stdout", stdout, 0)
+    try:
+        return json.loads(s)
+    except json.JSONDecodeError:
+        # Handle leading non-JSON hook text (e.g. SessionStart routine card) before JSON payload.
+        decoder = json.JSONDecoder()
+        for idx, ch in enumerate(s):
+            if ch in "{[":
+                try:
+                    obj, _ = decoder.raw_decode(s, idx)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(obj, (dict, list)):
+                    return obj
+        raise
+
+
 def _parse(stdout: str) -> tuple[str, dict, bool]:
-    env = json.loads(stdout)
+    env = _load_envelope(stdout)
     if isinstance(env, dict):
-        u = env.get("usage", {}) or {}
+        u = env.get("usage") if isinstance(env.get("usage"), dict) else {}
         is_err = bool(env.get("is_error")) or env.get("subtype") == "error"
-        return env.get("result", ""), u, is_err
+        return str(env.get("result") or ""), u, is_err
+    if not isinstance(env, list):
+        raise json.JSONDecodeError(f"unexpected JSON root {type(env).__name__}", stdout, 0)
     # array of stream events
     result_el = next(
         (e for e in reversed(env) if isinstance(e, dict) and e.get("type") == "result"),
@@ -33,14 +55,18 @@ def _parse(stdout: str) -> tuple[str, dict, bool]:
     )
     if result_el is not None:
         is_err = bool(result_el.get("is_error")) or result_el.get("subtype") == "error"
-        return result_el.get("result", ""), (result_el.get("usage", {}) or {}), is_err
+        u = result_el.get("usage") if isinstance(result_el.get("usage"), dict) else {}
+        return str(result_el.get("result") or ""), u, is_err
     asst = [e for e in env if isinstance(e, dict) and e.get("type") == "assistant"]
     if asst:
-        msg = asst[-1].get("message", {})
+        msg = asst[-1].get("message") or {}
         text = "".join(
-            b.get("text", "") for b in msg.get("content", []) if b.get("type") == "text"
+            str(b.get("text") or "")
+            for b in (msg.get("content") or [])
+            if isinstance(b, dict) and b.get("type") == "text"
         )
-        return text, (msg.get("usage", {}) or {}), False
+        u = msg.get("usage") if isinstance(msg.get("usage"), dict) else {}
+        return text, u, False
     return "", {}, False
 
 
@@ -89,8 +115,8 @@ class OpusAdapter:
         latency = time.monotonic() - t0
         return Completion(
             text=text,
-            tokens_in=int(usage.get("input_tokens", 0)),
-            tokens_out=int(usage.get("output_tokens", 0)),
+            tokens_in=int(usage.get("input_tokens") or 0),
+            tokens_out=int(usage.get("output_tokens") or 0),
             latency_s=latency,
             model=self.model,
             raw={"usage": usage},

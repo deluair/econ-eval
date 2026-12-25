@@ -42,6 +42,8 @@ def _resolve_done_prefix(judge_model: str) -> str:
 
 
 def main(argv: list[str]) -> int:
+    if WORKERS < 1:
+        raise ValueError(f"REGRADE_WORKERS must be >= 1, got {WORKERS}")
     j = config.build_judge()
     done_prefix = _resolve_done_prefix(j.model)
 
@@ -53,44 +55,49 @@ def main(argv: list[str]) -> int:
     for path in argv:
         with open(path, encoding="utf-8") as fh:
             for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
                 r = json.loads(line)
                 if r["task_id"] in judge_ids:
                     texts[(r["task_id"], r["model"], r["idx"])] = r["completion"]
 
     con = sqlite3.connect(config.DB_PATH)
-    con.execute("PRAGMA busy_timeout=60000")
-    placeholders = ",".join("?" * len(judge_ids))
-    rows = con.execute(
-        f"SELECT task_id, model, idx FROM scores WHERE task_id IN ({placeholders}) "
-        "AND (detail IS NULL OR detail NOT LIKE ?)",
-        (*sorted(judge_ids), done_prefix + "%"),
-    ).fetchall()
+    try:
+        con.execute("PRAGMA busy_timeout=60000")
+        placeholders = ",".join("?" * len(judge_ids))
+        rows = con.execute(
+            f"SELECT task_id, model, idx FROM scores WHERE task_id IN ({placeholders}) "
+            "AND (detail IS NULL OR detail NOT LIKE ?)",
+            (*sorted(judge_ids), done_prefix + "%"),
+        ).fetchall()
 
-    todo = [(t, m, i) for t, m, i in rows if (t, m, i) in texts]
-    missing = [(t, m, i) for t, m, i in rows if (t, m, i) not in texts]
-    print(f"judge={j.model} prefix={done_prefix!r}: rows not yet regraded={len(rows)}, "
-          f"regradable={len(todo)}, missing transcripts={len(missing)}")
-    for key in missing:
-        print("  MISSING", key)
+        todo = [(t, m, i) for t, m, i in rows if (t, m, i) in texts]
+        missing = [(t, m, i) for t, m, i in rows if (t, m, i) not in texts]
+        print(f"judge={j.model} prefix={done_prefix!r}: rows not yet regraded={len(rows)}, "
+              f"regradable={len(todo)}, missing transcripts={len(missing)}")
+        for key in missing:
+            print("  MISSING", key)
 
-    def regrade(key):
-        t, _m, _i = key
-        g = judge_mod.rubric_score(j, tasks[t], texts[key])
-        return key, g
+        def regrade(key):
+            t, _m, _i = key
+            g = judge_mod.rubric_score(j, tasks[t], texts[key])
+            return key, g
 
-    done = 0
-    with ThreadPoolExecutor(WORKERS) as ex:
-        for key, g in ex.map(regrade, todo):
-            t, m, i = key
-            con.execute(
-                "UPDATE scores SET score=?, passed=?, detail=? "
-                "WHERE task_id=? AND model=? AND idx=?",
-                (g.score, int(g.passed), f"{done_prefix} {g.detail}", t, m, i))
-            con.commit()
-            done += 1
-            if done % 25 == 0:
-                print(f"  regraded {done}/{len(todo)}", flush=True)
-    con.close()
+        done = 0
+        with ThreadPoolExecutor(WORKERS) as ex:
+            for key, g in ex.map(regrade, todo):
+                t, m, i = key
+                con.execute(
+                    "UPDATE scores SET score=?, passed=?, detail=? "
+                    "WHERE task_id=? AND model=? AND idx=?",
+                    (g.score, int(g.passed), f"{done_prefix} {g.detail}", t, m, i))
+                con.commit()
+                done += 1
+                if done % 25 == 0:
+                    print(f"  regraded {done}/{len(todo)}", flush=True)
+    finally:
+        con.close()
     print(f"regraded {done} rows with {j.model}")
     return 0
 

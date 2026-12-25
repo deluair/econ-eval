@@ -43,6 +43,8 @@ def _grade_numeric(task: Task, workdir) -> Grade:
     if not rel:
         return Grade(0.0, False, "artifact grader needs `file:`")
     ref = float(g["reference"])
+    if not math.isfinite(ref):
+        raise ValueError(f"reference must be finite, got {ref!r}")
     tol_pct = float(g.get("tolerance_pct", 0.5))
     if tol_pct < 0 or not math.isfinite(tol_pct):
         raise ValueError(f"tolerance_pct must be finite and non-negative, got {tol_pct!r}")
@@ -80,6 +82,8 @@ def _grade_assertions(task: Task, workdir) -> Grade:
     if workdir is None:
         return Grade(0.0, False, "artifact grader needs a workdir")
     timeout_s = int(g.get("timeout_s", 20))
+    if timeout_s < 1:
+        raise ValueError(f"timeout_s must be >= 1, got {timeout_s!r}")
     with tempfile.NamedTemporaryFile(
         "w", suffix=".py", dir=workdir, delete=False, encoding="utf-8"
     ) as f:
